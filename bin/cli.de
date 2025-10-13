@@ -1,0 +1,625 @@
+#!/bin/bash
+# cli.de	The XiniX UI for command line
+#
+# Created	2025/10/08 by Dave Henderson (support@cliquesoft.org)
+# Updated	2025/10/08 by Dave Henderson (support@cliquesoft.org)
+#
+# Requirements:
+#	[
+
+
+
+
+# Color Declarations
+# other options include: 4=underscore, 5=blink, 7=inverse, 8=concealed (e.g. for passwords; can use ${BLACK} also)
+#	https://askubuntu.com/questions/528928/how-to-do-underline-bold-italic-strikethrough-color-background-and-size-i
+
+NORMAL="\e[0m"
+BLINK="\e[5m"
+INVERSE="\e[7m"
+HIDE="\e[8m"
+U="\e[4m"							# bash only
+BLACK="\e[0;30m"
+GARNET="\e[0;31m"
+GREEN="\e[0;32m"
+BROWN="\e[0;33m"
+NAVY="\e[0;34m"
+MAGENTA="\e[1;35m"
+TEAL="\e[0;36m"
+DARKGREY="\e[1;30m"
+GREY="\e[0;37m"
+RED="\e[1;31m"
+LIME="\e[1;32m"
+YELLOW="\e[1;33m"
+BLUE="\e[1;34m"
+PURPLE="\e[0;35m"
+CYAN="\e[1;36m"
+WHITE="\e[1;37m"
+
+
+# User-defined Variables
+# ----------------------
+
+UN=$(ifconfig|grep -B 1 'inet addr'|grep HWaddr|sed 's/[ \t]*$//;s/.* //;s/://g')		# store the MAC address of the NIC that has an IP
+
+
+# Dynamic Variables
+# -----------------
+
+EXT=''								# used to store the file extension
+
+
+
+
+# Functions
+# ---------
+
+mask2cidr() {
+    echo "hello world"
+}
+
+
+
+
+
+
+
+
+# Screen Functions
+# ----------------
+
+# Usage syntax:	showConfiguration
+# Overview:	allows the user to interact with this screen instead of the main screen
+showConfiguration() {
+	local LOCATION
+	local PASS1
+	local PASS2
+	local HOST
+	local NIC
+	local SEG
+	local I
+
+# VER2 - implement BitLocker key	http://automatica.com.au/2018/03/cant-image-a-new-windows-10-machine-with-clonezilla-ntfs-partition-shows-as-raw/ 	https://github.com/Aorimn/dislocker/tree/develop
+#	 versions for linux		https://unix.stackexchange.com/questions/297012/bitlocker-like-capability-for-linux
+	while [ "$(echo $MENU | tr '[:lower:]' '[:upper:]')" != 'M' ]; do
+		clear
+
+		echo -e "\n                           ${DARKGREY}Esesen Configuration Menu${NORMAL}\n" | tee -a "$LOG"
+		echo -e "${PURPLE}Storage${NORMAL}${BLUE}"
+		if [ ${#TARGET} -le 40 ]; then
+			printf "${CYAN}[${TEAL}O${CYAN}]${BLUE} %-32s  [${GREY}%-40s${BLUE}]\n" "Partition containing OS (device)" "$TARGET"
+		else
+			printf "${CYAN}[${TEAL}O${CYAN}]${BLUE} %-32s  [${GREY}%.40s${BLUE}]\n" "Partition containing OS (device)" "...$(echo "$TARGET" | awk '{print substr($0, length($0)-36)}')"
+		fi
+		if [ ${#SOURCE} -le 40 ]; then
+			printf "${CYAN}[${TEAL}L${CYAN}]${BLUE} %-32s  [${GREY}%-40s${BLUE}]\n" "Local storage partition (device)" "$SOURCE"
+		else
+			printf "${CYAN}[${TEAL}L${CYAN}]${BLUE} %-32s  [${GREY}%.40s${BLUE}]\n" "Local storage partition (device)" "...$(echo "$SOURCE" | awk '{print substr($0, length($0)-36)}')"
+		fi
+		if [ ${#SECOND} -le 40 ]; then
+			printf "${CYAN}[${TEAL}S${CYAN}]${BLUE} %-32s  [${GREY}%-40s${BLUE}]\n" "Secondary storage (Server, USB)" "$SECOND"
+		else
+			printf "${CYAN}[${TEAL}S${CYAN}]${BLUE} %-32s  [${GREY}%-40s${BLUE}]\n" "Secondary storage (Server, USB)" "...$(echo "$SECOND" | awk '{print substr($0, length($0)-36)}')"
+		fi
+		if [ ${#TAG} -le 40 ]; then
+			printf "${CYAN}[${TEAL}T${CYAN}]${BLUE} %-32s  [${GREY}%-40s${BLUE}]\n" "Secondary storage tag" "$TAG"
+		else
+			printf "${CYAN}[${TEAL}T${CYAN}]${BLUE} %-32s  [${GREY}%-40s${BLUE}]\n" "Secondary storage tag" "...$(echo "$TAG" | awk '{print substr($0, length($0)-36)}')"
+		fi
+		echo
+		echo
+		echo -en "${NORMAL}Which setting would you like to change? "
+
+		read -n 1 MENU
+#		MENU="$(echo $MENU | tr '[:lower:]' '[:upper:]')"
+
+		case "$(echo $MENU | tr '[:lower:]' '[:upper:]')" in
+			'U')	echo -e "\n${BLUE}Specify the URL to obtain the support company info. Pressing enter will obtain"
+				echo -e "and update this information from the existing location."
+				echo -en ": ${NORMAL}"
+				read
+				[ "$REPLY" != '' ] && [ "$REPLY" != "$URL_SUP" ] && CHANGED=1	# if the user entered a value -AND- it is different than the current value, then...
+				[ "$REPLY" != '' ] && URL_SUP="${REPLY}"
+				if [ "$URL_SUP" != '' ]; then
+					echo -en "${BLUE}Fetching the most up-to-date contact information:"
+					curl -L -s -o "${DIR_CFG}/support.txt" "$URL_SUP" 2>>"$LOG"
+					dos2unix -u "${DIR_CFG}/support.txt" 2>>"$LOG"
+					SUPPORT="$(cat "${DIR_CFG}/support.txt" 2>/dev/null)"
+					echo -e " ${CYAN}[done]"
+
+					echo -en "${BLUE}\nPress any key to continue... "
+					read -n 1
+				fi
+				;;
+
+			'W')	echo -e "\n${BLUE}Specify the URL to obtain this clients WAN IP from."
+				echo -n "http"
+				read
+				URL_WAN="http${REPLY}"
+				CHANGED=1
+
+				echo -en "${BLUE}Fetching the current WAN IP address:" | tee -a "$LOG"
+				getWANIP "$URL_WAN" && echo -e " ${CYAN}[done]" | tee -a "$LOG" || echo -e " ${RED}[failed]" | tee -a "$LOG"
+
+				echo -en "${BLUE}\nPress any key to continue... "
+				read -n 1
+				;;
+
+			'B'|'R')
+				;;
+		esac
+	done
+}
+
+
+
+
+
+
+
+
+
+
+# Usage syntax:	Device
+# Overview:	Shows the Device menu of the UI
+Device() {
+	MENU='-'						# to prevent triggering anything below on the first execution
+	while ( ! echo "${MENU}" | grep -q '[A-Z]' ); do	# as long as no capital letter was pressed (since that should return to the bottom 'while' loop)
+		clear
+
+		echo
+		echo -e " ${GREY}Device${NORMAL}"
+		echo
+		printf "${PURPLE}${U} %-20s${NORMAL}    ${PURPLE}${U} %-54s${NORMAL}\n" "Navigation" "Actions"
+		printf "  ${CYAN}[${TEAL}D${CYAN}]${DARKGREY} %-18s   ${CYAN}[${TEAL}a${CYAN}] ${BLUE}%-49s\n" "Device" "Accounts"
+		printf "  ${CYAN}[${TEAL}L${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}d${CYAN}] ${BLUE}%-49s\n" "Local" "Drivers"
+		printf "  ${CYAN}[${TEAL}N${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}l${CYAN}] ${BLUE}%-49s\n" "Network" "Logs"
+		printf "                           ${CYAN}[${TEAL}h${CYAN}] ${BLUE}%-49s\n" "Hardware"
+		printf "  ${CYAN}[${TEAL}H${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}r${CYAN}] ${BLUE}%-49s\n" "Desktop" "Running"
+		printf "  ${CYAN}[${TEAL}S${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}c${CYAN}] ${BLUE}%-49s\n" "Social" "Scheduled"
+		printf "                           ${CYAN}[${TEAL}e${CYAN}] ${BLUE}%-49s\n" "Services"
+		printf "  ${CYAN}[${TEAL}C${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}s${CYAN}] ${BLUE}%-49s\n" "Connections" "Settings"
+		printf "  ${CYAN}[${TEAL}I${CYAN}]${BLUE} %-18s\n" "Info"
+		printf "  ${CYAN}[${TEAL}E${CYAN}]${BLUE} %-18s\n" "Epoch"
+		printf "  ${CYAN}[${TEAL}V${CYAN}]${BLUE} %-18s\n" "Levels"
+		printf "  ${CYAN}[${TEAL}W${CYAN}]${BLUE} %-18s\n" "Widgets"
+		echo
+		printf "  ${CYAN}[${TEAL}P${CYAN}]${BLUE} %-18s\n" "State"
+		echo
+		echo
+		echo -en "  ${NAVY}{${BLUE}BT${NAVY}} ${NAVY}<${DARKGREY}VPN${NAVY}> ${TEAL}[${DARKGREY}#${TEAL}] ${TEAL}\x5C${GREEN}${U}.:${YELLOW}${U}!${NORMAL}${TEAL}/ ${TEAL}(${GREEN}${U}.${YELLOW}${U}:${DARKGREY}${U}!${NORMAL}${TEAL}) ${GREY}${BLINK}(i)${NORMAL} ${DARKGREY}- ${BLUE}Tu 10/08 1:30P${NORMAL}: "
+
+		read -n 1 MENU
+
+		case "$MENU" in
+			'a') clear
+				echo -n "This will ask for all the account information in prompts... "
+				read -n 1
+				;;
+			'd') DeviceDrivers
+				;;
+		esac
+	done
+}
+
+
+# Usage syntax:	DeviceDrivers
+# Overview:	Shows the Device > Drivers menu of the UI
+DeviceDrivers() {
+	clear
+
+	echo
+	printf " ${GREY}Device ${BLUE}> ${GREY}Drivers %-50s  ${CYAN}[${TEAL}<${CYAN}] ${BLUE}%-6s${NORMAL}\n" "" "Back"
+	echo
+	printf "${PURPLE}${U} %-79s${NORMAL}\n" "Installed Device Drivers"
+	printf "  ${CYAN}[${TEAL}1${CYAN}] ${BLUE}%-47s ${CYAN}[ ${TEAL}%-20s${CYAN} ]\n" "alsa_modules_4.2.9_tinycore64" "1.2.3"
+	printf "  ${CYAN}[${TEAL}2${CYAN}] ${BLUE}%-47s ${CYAN}[ ${TEAL}%-20s${CYAN} ]\n" "bluetooth_4.2.9_tinycore64" "2.3.4.5"
+	printf "  ${CYAN}[${TEAL}?${CYAN}] ${BLUE}%-47s ${CYAN}[ ${TEAL}%-20s${CYAN} ]\n" "..." "..."
+	echo
+	echo
+	echo -en "  ${BLUE}Which driver would you like to adjust? "
+	read -n 1
+
+	# NOTE: selecting a driver from the list will open another menu to Copy, Uninstall, or Unload the driver
+}
+
+
+
+
+
+
+
+
+
+
+# Usage syntax:	Desktop
+# Overview:	shows the desktop of the UI
+Desktop() {
+	clear
+
+	echo
+	echo -e " ${GREY}Desktop${NORMAL}"
+	echo
+	printf "${PURPLE}${U} %-20s${NORMAL}    ${PURPLE}${U} %-54s${NORMAL}\n" "Navigation" "Information"
+	printf "  ${CYAN}[${TEAL}D${CYAN}]${BLUE} %-18s   ${BLUE}Name ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Device" "hostname.klgrading.local"
+	printf "  ${CYAN}[${TEAL}L${CYAN}]${BLUE} %-18s   ${BLUE}LAN  ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Local" "192.168.0.140"
+	printf "  ${CYAN}[${TEAL}N${CYAN}]${BLUE} %-18s   ${BLUE}WAN  ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Network" "176.123.4.56"
+	echo
+	printf "  ${CYAN}[${TEAL}H${CYAN}]${DARKGREY} %-18s   ${BLUE}User ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Desktop" "Siege (Dave Henderson)"			# (H)ome
+	printf "  ${CYAN}[${TEAL}S${CYAN}]${BLUE} %-18s   ${BLUE}Last ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Social" "Email @ 1:34p"
+	echo
+	printf "  ${CYAN}[${TEAL}C${CYAN}]${BLUE} %-18s   ${BLUE}List ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Connections" "JBLSpeaker..., ProtonVPN Mi..., DPIAP01"	# no reason to show bluetooth or NIC on/off (they can see that below)
+	printf "  ${CYAN}[${TEAL}I${CYAN}]${BLUE} %-18s   ${BLUE}Last ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Info" "Low disk space"
+	printf "  ${CYAN}[${TEAL}E${CYAN}]${BLUE} %-18s   ${BLUE}Next ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Epoch" "Meeting @ 2:00pm"
+	printf "  ${CYAN}[${TEAL}V${CYAN}]${BLUE} %-18s   ${BLUE}List ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Levels" "Aud 100%, Scrn 85%, Bat 100%"
+	printf "  ${CYAN}[${TEAL}W${CYAN}]${BLUE} %-18s   ${BLUE}     ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Widgets" "Anything a widget may display here"
+	echo
+	printf "  ${CYAN}[${TEAL}P${CYAN}]${BLUE} %-18s   ${BLUE}On   ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "State" "1 year, 27 days"				# (P)ower    uptime
+	echo
+	echo
+	echo -en "  ${NAVY}{${BLUE}BT${NAVY}} ${NAVY}<${DARKGREY}VPN${NAVY}> ${TEAL}[${DARKGREY}#${TEAL}] ${TEAL}\x5C${GREEN}${U}.:${YELLOW}${U}!${NORMAL}${TEAL}/ ${TEAL}(${GREEN}${U}.${YELLOW}${U}:${DARKGREY}${U}!${NORMAL}${TEAL}) ${GREY}${BLINK}(i)${NORMAL} ${DARKGREY}- ${BLUE}Tu 10/08 1:30P${NORMAL}: "
+
+	# NOTES:
+	#   bluetooth - darkgrey=disabled; blue=enabled
+	#   NIC - darkgrey=disabled; red=enabled, but no address/connectivity; yellow=lan access, no internet; green=full access
+	#   wifi - green=strong, yellow=medium, red=none
+	#   cellular - green=strong, yellow=medium, red=none
+	#   info - darkgrey=no status change, blinking=something has occured and you need to look at the 'Info' screen
+
+	# https://stackoverflow.com/questions/657130/fastest-ways-to-move-the-cursor-on-a-terminal-command-line
+	# https://unix.stackexchange.com/questions/210325/posix-command-that-moves-cursor-to-specific-position-in-terminal-window
+}
+
+
+
+
+
+
+
+
+
+
+# Usage syntax:	Info
+# Overview:	Shows the Info menu of the UI
+Info() {
+	MENU='-'						# to prevent triggering anything below on the first execution
+	while ( ! echo "${MENU}" | grep -q '[A-Z]' ); do	# as long as no capital letter was pressed (since that should return to the bottom 'while' loop)
+		clear
+
+		echo
+		echo -e " ${GREY}Info${NORMAL}"
+		echo
+		printf "${PURPLE}${U} %-20s${NORMAL}    ${PURPLE}${U} %-54s${NORMAL}\n" "Navigation" "Actions"
+		printf "  ${CYAN}[${TEAL}D${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}c${CYAN}] ${BLUE}%-49s\n" "Device" "Cliquesoft Announcements"
+		printf "  ${CYAN}[${TEAL}L${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}a${CYAN}] ${BLUE}%-49s\n" "Local" "Device Alerts"
+		printf "  ${CYAN}[${TEAL}N${CYAN}]${BLUE} %-18s\n" "Network"
+		printf "                           ${CYAN}[${TEAL}u${CYAN}] ${BLUE}%-49s\n" "Updates"
+		printf "  ${CYAN}[${TEAL}H${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}y${CYAN}] ${BLUE}%-49s\n" "Desktop" "System"
+		printf "  ${CYAN}[${TEAL}S${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}s${CYAN}] ${BLUE}%-49s\n" "Social" "Software"
+		printf "                           ${CYAN}[${TEAL}h${CYAN}] ${BLUE}%-49s\n" "Hardware"
+		printf "  ${CYAN}[${TEAL}C${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}l${CYAN}] ${BLUE}%-49s\n" "Connections" "Health"
+		printf "  ${CYAN}[${TEAL}I${CYAN}]${DARKGREY} %-18s\n" "Info"
+		printf "  ${CYAN}[${TEAL}E${CYAN}]${BLUE} %-18s\n" "Epoch"
+		printf "  ${CYAN}[${TEAL}V${CYAN}]${BLUE} %-18s\n" "Levels"
+		printf "  ${CYAN}[${TEAL}W${CYAN}]${BLUE} %-18s\n" "Widgets"
+		echo
+		printf "  ${CYAN}[${TEAL}P${CYAN}]${BLUE} %-18s\n" "State"
+		echo
+		echo
+		echo -en "  ${NAVY}{${BLUE}BT${NAVY}} ${NAVY}<${DARKGREY}VPN${NAVY}> ${TEAL}[${DARKGREY}#${TEAL}] ${TEAL}\x5C${GREEN}${U}.:${YELLOW}${U}!${NORMAL}${TEAL}/ ${TEAL}(${GREEN}${U}.${YELLOW}${U}:${DARKGREY}${U}!${NORMAL}${TEAL}) ${GREY}${BLINK}(i)${NORMAL} ${DARKGREY}- ${BLUE}Tu 10/08 1:30P${NORMAL}: "
+
+		read -n 1 MENU
+
+		case "$MENU" in
+			'c') clear
+				echo
+				printf " ${GREY}Info ${BLUE}> ${GREY}Cliquesoft Announcements %-35s  ${CYAN}[${TEAL}<${CYAN}] ${BLUE}%-6s${NORMAL}\n" "" "Back"
+				echo
+				printf "${PURPLE}${U} %-79s${NORMAL}\n" "Announcements"
+				printf "  ${CYAN}[${TEAL}1${CYAN}] ${BLUE}%-72s\n" "There's a new feature added to XiniX!"
+				printf "  ${CYAN}[${TEAL}2${CYAN}] ${BLUE}%-72s\n" "Big changes coming to dittodata in 2026"
+				printf "  ${CYAN}[${TEAL}3${CYAN}] ${BLUE}%-72s\n" "Cliquesoft has just released a new project"
+				echo
+				echo
+				echo -en "  ${BLUE}Which annoucement would you like to read? "
+				read -n 1
+				# this will then go to an InfoRead screen to read the item
+				;;
+
+			'a') clear
+				echo
+				printf " ${GREY}Info ${BLUE}> ${GREY}Device Alerts %-46s  ${CYAN}[${TEAL}<${CYAN}] ${BLUE}%-6s${NORMAL}\n" "" "Back"
+				echo
+				printf "${PURPLE}${U} %-79s${NORMAL}\n" "Alerts"
+				printf "  ${CYAN}[${TEAL}1${CYAN}] ${BLUE}%-72s\n" "The 'Data' partition is approaching its limits [78GB free]"
+				echo
+				echo
+				echo -en "  ${BLUE}Which alert would you like to read? "
+				read -n 1
+				# this will then go to an InfoRead screen to read the item
+				;;
+
+			'u') InfoUpdates
+				;;
+			'y') InfoSystem
+				;;
+			's') InfoSoftware
+				;;
+			'h') InfoHardware
+				;;
+			'l') InfoHealth
+				;;
+		esac
+	done
+}
+
+
+# Usage syntax:	InfoUpdates
+# Overview:	Shows the Info > Updates menu of the UI
+InfoUpdates() {
+	while [ "$REPLY" != '<' ]; do
+		clear
+
+		echo
+		printf " ${GREY}Info ${BLUE}> ${GREY}Updates %-52s  ${CYAN}[${TEAL}<${CYAN}] ${BLUE}%-6s${NORMAL}\n" "" "Back"
+		echo
+		printf "${PURPLE}${U} %-79s${NORMAL}\n" "Available Updates"
+		printf "  ${CYAN}[${TEAL}1${CYAN}] ${BLUE}%-72s\n" "Bash 4.2"
+		printf "  ${CYAN}[${TEAL}2${CYAN}] ${BLUE}%-72s\n" "LibreOffice 6.7"
+		echo
+		echo
+		echo -en "  ${BLUE}Which update would you like to install? "
+		read -n 1
+	done
+}
+
+
+# Usage syntax:	InfoSystem
+# Overview:	Shows the Info > System menu of the UI
+InfoSystem() {
+	clear
+
+	echo
+	printf " ${GREY}Info ${BLUE}> ${GREY}System %-53s  ${CYAN}[${TEAL}<${CYAN}] ${BLUE}%-6s${NORMAL}\n" "" "Back"
+	echo
+	printf "${PURPLE}${U} %-79s${NORMAL}\n" "System Information"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "Serial" "12345"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "Owner" "Valued Customer"
+	echo
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "Manufacturer" "Blu Tek, Inc"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "Model" "Desktop 4300"
+	echo
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "Support" "Company Name"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "Phone #"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "Email"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "Website"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "Social Media"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "Social Media"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "..."
+	echo
+	echo
+	echo -en "  ${BLUE}Press any key to continue... "
+	read -n 1
+}
+
+
+# Usage syntax:	InfoSoftware
+# Overview:	Shows the Info > Software menu of the UI
+InfoSoftware() {
+	local SW_LINUX="${LIME}Y"
+	local SW_WINDOWS="${RED}N"
+	local ST_APPLE="${RED}N"
+	local ST_LINUX="${LIME}Y"
+	local ST_WINDOWS="${LIME}Y"
+	local NW_APPLE="${RED}N"
+	local NW_LINUX="${LIME}Y"
+	local NW_WINDOWS="${LIME}Y"
+
+	clear
+
+	echo
+	printf " ${GREY}Info ${BLUE}> ${GREY}Software %-51s  ${CYAN}[${TEAL}<${CYAN}] ${BLUE}%-6s${NORMAL}\n" "" "Back"
+	echo
+	printf "${PURPLE}${U} %-79s${NORMAL}\n" "Software Information"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "Distro" "XiniX"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "Edition" "Vanilla"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "Type" "64 Bit"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "Version" "2017.07.07.0"
+	echo
+	echo -e "  ${PURPLE}${U}Compatibility${NORMAL}"
+	printf "  ${BLUE}%-20s ${BLUE}[${SW_LINUX}${BLUE}] ${TEAL}%-51s\n" "Software" "Linux"
+	printf "  ${BLUE}%-20s ${BLUE}[${SW_WINDOWS}${BLUE}] ${TEAL}%-51s\n" "" "Windows"
+	printf "  ${BLUE}%-20s ${BLUE}[${ST_APPLE}${BLUE}] ${TEAL}%-51s\n" "Storage" "Apple"
+	printf "  ${BLUE}%-20s ${BLUE}[${ST_LINUX}${BLUE}] ${TEAL}%-51s\n" "" "Linux"
+	printf "  ${BLUE}%-20s ${BLUE}[${ST_WINDOWS}${BLUE}] ${TEAL}%-51s\n" "" "Windows"
+	printf "  ${BLUE}%-20s ${BLUE}[${NW_APPLE}${BLUE}] ${TEAL}%-51s\n" "Network" "Apple"
+	printf "  ${BLUE}%-20s ${BLUE}[${NW_LINUX}${BLUE}] ${TEAL}%-51s\n" "" "Linux"
+	printf "  ${BLUE}%-20s ${BLUE}[${NW_WINDOWS}${BLUE}] ${TEAL}%-51s\n" "" "Windows"
+	echo
+	echo
+	echo -en "  ${BLUE}Press any key to continue... "
+	read -n 1
+}
+
+
+# Usage syntax:	InfoHardware
+# Overview:	Shows the Info > Hardware menu of the UI
+InfoHardware() {
+	clear
+
+	echo
+	printf " ${GREY}Info ${BLUE}> ${GREY}Hardware %-51s  ${CYAN}[${TEAL}<${CYAN}] ${BLUE}%-6s${NORMAL}\n" "" "Back"
+	echo
+	printf "${PURPLE}${U} %-79s${NORMAL}\n" "Hardware Information"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "Architecture" "64 bit"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "RAM" "3145MB @ 667MHz"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "CPU(s)" "Core1 @ 1400MHz"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "Core2 @ 1000MHz"
+	printf "  ${BLUE}Communication\n"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "Realtek BT3545 : BlueTooth"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "Marvell 88E8040 : eth0"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "Intel PRO/Wireless 4965 : wlan0"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "Loopback : lo"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "VPN : tunl1"
+	printf "  ${BLUE}Storage\n"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "WDC WD5000BPKX-2 : 500GB"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "DVD+-RW TS-L632H : 8.5GB"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "Sandisk T4234 : 2GB"
+	echo
+	echo
+	echo -en "  ${BLUE}Press any key to continue... "
+	read -n 1
+}
+
+
+# Usage syntax:	InfoHealth
+# Overview:	Shows the Info > Health menu of the UI
+InfoHealth() {
+	clear
+
+	echo
+	printf " ${GREY}Info ${BLUE}> ${GREY}Health %-53s  ${CYAN}[${TEAL}<${CYAN}] ${BLUE}%-6s${NORMAL}\n" "" "Back"
+	echo
+	printf "${PURPLE}${U} %-79s${NORMAL}\n" "System Health"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "RAM" "570MB of 3145MB : 19%"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "CPU(s)" "Core1 400MHz of 1400MHz : 28%"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "Core2 100MHz of 1000Mhz : 10%"
+	printf "  ${BLUE}Communication\n"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "124512s 342342r : BlueTooth"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "0s 0r : eth0"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "14124124s 35232344r : wlan0"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "21124s 42523r : lo"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "14124124s 35232344r : tunl1"
+	printf "  ${BLUE}Storage\n"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "342.1GB of 442.6GB : 81%"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "0 of 0 : 0%"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "" "256MB of 2GB : 10.5%"
+	printf "  ${PURPLE}${U}Temperatures${NORMAL}\n"
+	printf "  ${BLUE}%-20s ${CYAN}[ ${TEAL}%-51s${CYAN} ]\n" "acpitz-virtual" "temp1 : 58.0C (crit:85.0C)"
+	echo
+	echo
+	echo -en "  ${BLUE}Press any key to continue... "
+	read -n 1
+}
+
+
+
+
+
+
+
+
+
+
+# Usage syntax:	State
+# Overview:	Shows the State menu of the UI
+State() {
+	MENU='-'						# to prevent triggering anything below on the first execution
+	while ( ! echo "${MENU}" | grep -q '[A-Z]' ); do	# as long as no capital letter was pressed (since that should return to the bottom 'while' loop)
+		clear
+
+		echo
+		echo -e " ${GREY}State${NORMAL}"
+		echo
+		printf "${PURPLE}${U} %-20s${NORMAL}    ${PURPLE}${U} %-54s${NORMAL}\n" "Navigation" "Actions"
+		printf "  ${CYAN}[${TEAL}D${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}l${CYAN}] ${BLUE}%-49s\n" "Device" "Lock"
+		printf "  ${CYAN}[${TEAL}L${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}o${CYAN}] ${BLUE}%-49s\n" "Local" "Logout"
+		printf "  ${CYAN}[${TEAL}N${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}h${CYAN}] ${BLUE}%-49s\n" "Network" "Hibernate"
+		printf "                           ${CYAN}[${TEAL}r${CYAN}] ${BLUE}%-49s\n" "Restart"
+		printf "  ${CYAN}[${TEAL}H${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}s${CYAN}] ${BLUE}%-49s\n" "Desktop" "Shutdown"
+		printf "  ${CYAN}[${TEAL}S${CYAN}]${BLUE} %-18s\n" "Social"
+		echo
+		printf "  ${CYAN}[${TEAL}C${CYAN}]${BLUE} %-18s\n" "Connections"
+		printf "  ${CYAN}[${TEAL}I${CYAN}]${BLUE} %-18s\n" "Info"
+		printf "  ${CYAN}[${TEAL}E${CYAN}]${BLUE} %-18s\n" "Epoch"
+		printf "  ${CYAN}[${TEAL}V${CYAN}]${BLUE} %-18s\n" "Levels"
+		printf "  ${CYAN}[${TEAL}W${CYAN}]${BLUE} %-18s\n" "Widgets"
+		echo
+		printf "  ${CYAN}[${TEAL}P${CYAN}]${DARKGREY} %-18s\n" "State"
+		echo
+		echo
+		echo -en "  ${NAVY}{${BLUE}BT${NAVY}} ${NAVY}<${DARKGREY}VPN${NAVY}> ${TEAL}[${DARKGREY}#${TEAL}] ${TEAL}\x5C${GREEN}${U}.:${YELLOW}${U}!${NORMAL}${TEAL}/ ${TEAL}(${GREEN}${U}.${YELLOW}${U}:${DARKGREY}${U}!${NORMAL}${TEAL}) ${GREY}${BLINK}(i)${NORMAL} ${DARKGREY}- ${BLUE}Tu 10/08 1:30P${NORMAL}: "
+
+		read -n 1 MENU
+
+		case "$MENU" in
+			'l') clear
+				echo
+				echo -e " ${GREY}State ${BLUE}> ${GREY}Lock"
+				echo
+				printf "${PURPLE}${U} %-79s${NORMAL}\n" "Authenticate for Re-entry"
+				echo -en "  ${BLUE}Username: ${GREY}"
+				read UN
+				echo -en "  ${BLUE}Password: "
+				read -s PW
+				# this will need to authenticate the information and return the user back to the Desktop
+				MENU='H'
+				;;
+
+			'o') clear
+				echo "NOTE: This needs to go back to the cli login prompt... "
+				exit 0
+				;;
+
+			'h') clear
+				echo "NOTE: This needs to hibernate the system and return to the cli login prompt... "
+				exit 0
+				;;
+			'r') clear
+				echo "NOTE: This needs to restart the system... "
+				exit 0
+				;;
+			's')  clear
+				echo "NOTE: This needs to restart the system... "
+				exit 0
+				;;
+		esac
+	done
+}
+
+
+
+
+MENU='H'							# start off with the Desktop
+while [ "1" = "1" ]; do
+	[ "$MENU" == '' ] && read -n 1 MENU
+
+	case "$MENU" in
+		'D') VIEWING="${MENU}"
+			Device
+			continue				# since this function uses MENU also, we need to iterate the 'while' loop to use its stored value
+			;;
+		'L')
+			;;
+		'N')
+			;;
+		'H') Desktop ;;
+		'S')
+			;;
+		'C')
+			;;
+		'I') VIEWING="${MENU}"
+			Info
+			continue				# since this function uses MENU also, we need to iterate the 'while' loop to use its stored value
+			;;
+		'E')
+			;;
+		'V')
+			;;
+		'W')
+			;;
+		'P')  VIEWING="${MENU}"
+			State
+			continue				# since this function uses MENU also, we need to iterate the 'while' loop to use its stored value
+			;;
+		*) MENU=${VIEWING}
+			continue
+			;;
+	esac
+
+	VIEWING="${MENU}"					# set the VIEWING value to the current MENU value (so erroneous key presses refresh the screen they're on)
+	MENU=''							# reset the value to trigger the 'read' command above
+done
+
+
+
