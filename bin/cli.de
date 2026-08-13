@@ -1,24 +1,45 @@
-#!/bin/bash
+#!/bin/sh
 # cli.de	The XiniX UI for command line
 #
 # Created	2025/10/08 by Dave Henderson (support@cliquesoft.org)
-# Updated	2025/10/08 by Dave Henderson (support@cliquesoft.org)
+# Updated	2026/13/08 by Dave Henderson (support@cliquesoft.org)
 #
 # Requirements:
 #	[
+#	cat		busybox/coreutils
+#	clear		?
+#	curl		curl
+#	dos2unix	busybox/?
+#	echo		busybox/coreutils
+#	grep		busybox/grep
+#	ifconfig	busybox/net-tools
+#	printf		busybox/?
+#	sed		busybox/sed
+#	tr		busybox/coreutils
 
 
 
 
-# Color Declarations
-# other options include: 4=underscore, 5=blink, 7=inverse, 8=concealed (e.g. for passwords; can use ${BLACK} also)
-#	https://askubuntu.com/questions/528928/how-to-do-underline-bold-italic-strikethrough-color-background-and-size-i
+# DEFAULT VARIABLE DEFINITIONS
 
-NORMAL="\e[0m"
+export DEBUG=0											# NOTE: making this a '2' will enable prompts
+export RETURN=											# the return string from a function
+
+
+# -------------------- DO **NOT** EDIT BELOW THIS LINE --------------------
+
+
+# [system]
+COLORS='TRUE'											# if colors should be enabled by default (this is for setting via config file)
+MENU='H'											# start off with the Desktop
+
+# [color]											other options include: 4=underscore, 5=blink, 7=inverse, 8=concealed (e.g. for passwords; can use ${BLACK} also)
+NORMAL="\e[0m"											# https://askubuntu.com/questions/528928/how-to-do-underline-bold-italic-strikethrough-color-background-and-size-i
 BLINK="\e[5m"
 INVERSE="\e[7m"
 HIDE="\e[8m"
-U="\e[4m"							# bash only
+UL="\e[4m"											# bash only
+
 BLACK="\e[0;30m"
 GARNET="\e[0;31m"
 GREEN="\e[0;32m"
@@ -37,36 +58,216 @@ CYAN="\e[1;36m"
 WHITE="\e[1;37m"
 
 
-# User-defined Variables
-# ----------------------
-
-UN=$(ifconfig|grep -B 1 'inet addr'|grep HWaddr|sed 's/[ \t]*$//;s/.* //;s/://g')		# store the MAC address of the NIC that has an IP
 
 
-# Dynamic Variables
-# -----------------
-
-EXT=''								# used to store the file extension
+# -------------------------------------------------------------------------
 
 
 
 
-# Functions
-# ---------
+# DEFINE BUILT-IN FUNCTIONS FOR EXPORT
 
-mask2cidr() {
-    echo "hello world"
+
+# Usage syntax: output TAG MESSAGE [TARGET] [CR] [TAGS] [TRIM]
+# Overview:	output to the target in the desired format
+# Parameters:
+# TAG		[string] the XML tag surrounding the message
+#		[ NOTE ]
+#			 - this value can be 'success' or 'failure' to a quick '<s><msg>MESSAGE</msg></s>' (or corresponding fail)
+#			 - the * represents whatever you pass as the value becomes the XML tag (e.g. 'step' becomes <step>...</step>)
+#			 - the * has no effect for plain text
+# MESSAGE	[string] the message to display/store
+# TARGET	[string] [optional] the target output: both (default), log, screen
+#		[ NOTE ]
+#			- if DEBUG>0 then 'log' will output to that log also
+# CR		[boolean][optional] if the prompt needs to add a character return at the end [0=no, 1=yes (default)]
+# TAGS		[number] [optional] defines XML tag encapsulation (default=1)
+#		[ NOTE ]
+#			 0 = none
+#			 1 = on (one set of tags)	line 1		to	<TAG>line 1
+#							line 2			      line 2</TAG>
+#			 2 = on (tags for each line)	line 1		to	<TAG>line 1</TAG>
+#							line 2			<TAG>line 2</TAG>
+#			 3 = on (parent open) 		title		to	<TAG>title
+#			 4 = on (parent alt open)	title		to	<TAG tag='title'>
+#			 5 = on (parent close)		title		to	</TAG>		NOTE: this is ignored when OUTPUT='text'
+#			 6 = on (closes all open)
+# TRIM		[boolean][optional] if the output needs to be trimmed of spaces, tabs, newlines at the beginning and end (default=off)
+output() {
+	local LINE=''
+	local ITEM=''
+	local PREFIX=''
+	local SUFFIX=''
+	local TAG="$1"
+	local MSG="$2"
+	local TARGET='both'
+	local CR=''
+	local TAGS=1
+	local TRIM=0
+	local TEMP=''
+
+	# DEFINE DEFAULT VALUES
+	[ "$3" ] && [ "$3" != '' ] && TARGET="$3"						# NOTE: we had to include the "!= ''" condition for exitGracefully (since it can pass a blank value)
+	[ "$4" ] && [ $4 -eq 0 ] && CR="n"
+	[ "$5" ] && TAGS=$5
+	[ "$6" ] && TRIM=$6
+
+	# MAKE VARIABLE CHANGES
+	[ "$TAG" = 'failure' ] && TEMP='ERROR: '						# this needs to execute regardless of OUTPUT value since this is for the logs
+	[ "$TAG" = 'warning' ] && TEMP='ALERT: '						# this needs to execute regardless of OUTPUT value since this is for the logs
+
+	# OUTPUT TO LOG
+	[ "$TARGET" != 'screen' ] && {
+		echo -e${CR} "${TEMP}${2}" | sed 's/{COLOR}//' >>"$LOG_ERRS"			# writes to log if value is: both, log		NOTE: we use $2 instead of $MSG to prevent '<br />' contamination; {COLOR} is used to prevent codes from leaking into the logs
+		[ $DEBUG -gt 0 ] && [ "$TARGET" = 'log' ] && echo -e${CR} "${TEMP}${2}" | sed 's/{COLOR}//' >>"$LOG_DBUG"
+		[ "$TARGET" = 'log' ] && return 1						# if we're only logging messages, then we can exit
+	}
+
+	[ "$QUIET" = 'all' ] && [ "$TAG" != 'success' ] && return 1				# if we need to supress all visual output (except succes to close XML tags), then only write to the log if desired
+	[ "$QUIET" = 'errors' ] && [ "$TAG" != 'success' ] && [ "$TAG" != 'failure' ] && return 1						# if we need to only show errors (or success to close XML tags), but this isn't one of them, then exit (writing to the log if desired)
+	[ "$QUIET" = 'default' ] && ( [ "$TAG" = 'dependency' ] || [ "$TAG" = 'duplicate' ] ) && return 1					# if we need to show most output (success,failure,warning,notice,issue,note,location,package,directory,file,action,step,prompt), otherwise exit (writing to the log if desired)
+	[ "$QUIET" = 'verbose' ] && [ "$TAG" = 'duplicate' ] && return 1			# if we need to show everything but duplicates (warnings,dependency), then exit (writing to the log if desired)
+
+	# ADJUST MESSAGE AND OUTPUT TO SCREEN
+	if [ "$OUTPUT" = 'fifo' ]; then
+		[ $TAGS -eq 6 ] && return 1
+
+		[ "$TAG" = 'failure' ] && [ "$MSG" != ' [failure]' ] && PREFIX='ERROR: '	# NOTE: the MSG comparison is so that if exitGracefully() was called, then we don't need the prefix
+		IFS=$'\n'
+		for LINE in $(echo -e "${PREFIX}${MSG}${SUFFIX}"); do				# convert a multi-line MESSAGE (e.g. 'LINE1\nLINE2') into separate 'echo' calls
+			echo "$LINE" | sed 's/^\s*//;s/\s*$//' >"${DIR_TEMP}/output"		# also strip pre/post spacing (spaces, tabs) since FIFO's can't handle any of this
+		done
+	elif [ "$OUTPUT" = 'text' ]; then
+		[ $TAGS -eq 6 ] && return 1
+
+		[ "${NORMAL}" ] && TEMP="\\\\${NORMAL}" || TEMP=''
+		MSG="$(echo "$MSG" | sed "s/{COLOR}/${TEMP}/")"					# the package name color in the processDependencies() output; this is so that color codes don't get into the logs
+		[ "$TAG" = 'failure' ] && [ "$MSG" = ' [failure]' ] && PREFIX="${RED}"
+		[ "$TAG" = 'failure' ] && [ "$MSG" != ' [failure]' ] && PREFIX="${RED}ERROR: ${NORMAL}"	# NOTE: the MSG comparison is so that if exitGracefully() was called, then we don't need the prefix
+		[ "$TAG" = 'success' ] && PREFIX="${GREEN}"
+		[ "$TAG" = 'warning' ] && PREFIX="${YELLOW}"					# used to display a warning message (e.g. ALERT: The package does not exist in the specified location.)
+		[ "$TAG" = 'warn' ] && PREFIX="${YELLOW}"					# used to display an inline warning (e.g. [active])
+		[ "$TAG" = 'notice' ] && PREFIX="${PURPLE}"					# [dryrun], [overwrite]
+		[ "$TAG" = 'action' ] && PREFIX="${TEAL}"					# Processing dependencies for the package...
+		[ "$TAG" = 'step' ] && PREFIX="${CYAN}"						# [install], [copy], [extract], ...
+		[ "$TAG" = 'location' ] && PREFIX="${PURPLE}"					# [home], [live], [root], [misc]
+		[ "$TAG" = 'package' ] && PREFIX="${PURPLE}"					# (bin) zip:					< in the final action section (e.g. 'Copying files to specified location...')
+		[ "$TAG" = 'directory' ] && PREFIX="${TEAL}"					# 2025-01-03:					< in the restore point listing
+		[ "$TAG" = 'file' ] && PREFIX="${BLUE}"						# (bin) zip:					< in the final action section (e.g. 'Copying files to specified location...')
+		[ "$TAG" = 'note' ] && PREFIX="${TEAL}"
+		[ "$TAG" = 'issue' ] && ( echo "$MSG" | grep -q ^' !missing!' ) && PREFIX="${RED}"						# !missing!			in the validation checks
+		[ "$TAG" = 'issue' ] && [ ! "$PREFIX" ] && PREFIX="${YELLOW}"
+		[ "$TAG" = 'dependency' ] && ( echo "$MSG" | grep -q ^'\[  local  \]' ) && PREFIX="${BLUE}"
+		[ "$TAG" = 'dependency' ] && ( echo "$MSG" | grep -q ^'\[ foreign \]' ) && PREFIX="${CYAN}"
+		[ "$TAG" = 'dependency' ] && ( echo "$MSG" | grep -q ^'\[ BASE OS \]' ) && PREFIX="${PURPLE}"					# [SYSTEM] (dev) bash		in the 'Processing dependencies for the package...' section
+		[ "$TAG" = 'dependency' ] && ( echo "$MSG" | grep -q ^'\[ optional\]' ) && PREFIX="${DARKGREY}"
+		[ "$TAG" = 'dependency' ] && ( echo "$MSG" | grep -qE ^'(\[  exist  \]|\[installed\])' ) && PREFIX="${GREEN}"
+		[ "$TAG" = 'dependency' ] && ( echo "$MSG" | grep -qE ^'(\[ alt dir \]|\[ ignored \]|\[ unloaded\])' ) && PREFIX="${YELLOW}"
+		[ "$TAG" = 'dependency' ] && ( echo "$MSG" | grep -qE ^'(\[ account \]|\[ flagged \]|\[ missing \]|\[ Source! \])' ) && PREFIX="${RED}"
+		[ "$TAG" = 'dependency' ] && [ ! "$PREFIX" ] && PREFIX="${BLUE}"
+		[ "$TAG" = 'duplicate' ] && ( echo "$MSG" | grep -q ^'\[duplicate\]' ) && PREFIX="${DARKGREY}"
+		echo -e${CR} "${PREFIX}${MSG}${SUFFIX}${NORMAL}"
+	elif [ "$OUTPUT" = 'xml' ] || [ "$OUTPUT" = 'xmLive' ]; then
+		# PROCESS OPENED TAGS
+		# if the tag is present after the first one in the list, then we need to close all the tags before it
+		if ( echo "$XML_TAGS" | grep -qE " $TAG " ); then
+			for ITEM in $(echo "$XML_TAGS"); do
+				TEMP="$(echo "$XML_TAGS" | sed -E 's/ $//;s/[a-z]+/\\t/g;s/ //g')" # create the proper preceeding tabs
+				XML_TAGS="$(echo "$XML_TAGS" | sed "s/^${ITEM} //")"		# remove the iterated TAG from the list
+				PREFIX="${PREFIX}${TEMP}</${ITEM}>\n"				# update the PREFIX to include each closing TAG
+				[ "$ITEM" = "$TAG" ] && break					# exit the 'for' as soon as we process the matching TAG
+			done
+		fi
+		# WARNING: these are two separate 'if' statements on purpose!
+		# if we're opening a new tag -AND- the tag is NOT already in the opened list, then add it to the beginning of the list
+		if ( [ $TAGS -eq 3 ] || [ $TAGS -eq 4 ] ) && [ "$(echo "$XML_TAGS" | cut -f 1 -d ' ')" != "$TAG" ]; then
+			XML_TAGS="$TAG $XML_TAGS"
+		# if we're opening a new tag -AND- the tag IS the first one in the opened list, then close the prior one first
+		elif ( [ $TAGS -eq 3 ] || [ $TAGS -eq 4 ] ) && [ "$(echo "$XML_TAGS" | cut -f 1 -d ' ')" = "$TAG" ]; then
+			TEMP="$(echo "$XML_TAGS" | sed -E 's/ $//;s/[a-z]+/\\t/g;s/ //g')"
+			PREFIX="${PREFIX}${TEMP}</${TAG}>\n"
+		# if we're closing an open tag -AND- the tag IS the first one in the list, then delete it from the list
+		elif [ $TAGS -eq 5 ] && [ "$(echo "$XML_TAGS" | cut -f 1 -d ' ')" = "$TAG" ]; then
+			XML_TAGS="$(echo "$XML_TAGS" | sed "s/^${TAG} //")"
+		fi
+
+		# PROCESS TAG AND INDENTATION							  NOTE: this MUST come below the 'PROCESS OPENED TAGS' section
+		TEMP="$(echo "$XML_TAGS" | sed -E 's/ $//;s/[a-z]+/\\t/g;s/ //g')"
+
+		[ "$XML_TAGS" ] && [ $TAGS -lt 3 ] && TEMP="\t${TEMP}"
+		case "$TAGS" in
+			0)	PREFIX=''							# if no tags are to be displayed (e.g. the MESSAGE contains them)
+				SUFFIX=''
+				;;
+			1|2)	PREFIX="${PREFIX}${TEMP}<${TAG}>"				# if both opening and closing tags need to be displayed
+				SUFFIX="</${TAG}>"
+				;;
+			3)	[ ! "$CR" ] && PREFIX="${PREFIX}${TEMP}<${TAG}>\n${TEMP}\t"	# if only the opening tag needs to be displayed
+				[ "$CR" ] && PREFIX="${PREFIX}${TEMP}<${TAG}>"			#   WARNING: the CR detection here is backwards since a value of 'n' means NOT to CR!
+				SUFFIX=''
+				;;
+			4)	PREFIX="${PREFIX}${TEMP}<${TAG} tag=\"$(echo -e "$2" | sed 's|^\s*||;s|\s*$||;/^$/d')\">"			# if only the alt opening tag needs to be displayed
+				SUFFIX=''
+				MSG=''								#   erase this value since it's already been added to the output
+				;;
+			5)	PREFIX=''							# if only the closing tag needs to be displayed; this is typically used to close an open tag on the same line (e.g. "<action>Doing some action: [done]</action>")
+				SUFFIX="</${TAG}>"
+				;;
+			6)	PREFIX=''							# if all the closing tags need to be displayed
+				for ITEM in $(echo "$XML_TAGS"); do
+					SUFFIX="${SUFFIX}${TEMP}</${ITEM}>\n"
+					XML_TAGS="$(echo "$XML_TAGS" | sed "s/^${ITEM} //")"	# " (this is to return the coloring correctly in gedit)
+					TEMP="$(echo "$XML_TAGS" | sed -E 's/ $//;s/[a-z]+/\\t/g;s/ //g')"
+				done
+				[ "$OUTPUT" = 'xml' ] && XML="${XML}${SUFFIX}"
+				[ "$OUTPUT" = 'xmLive' ] && SUFFIX="$(echo "${SUFFIX}" | sed 's/\\n$//')"					# cleans up trailing blank line in output
+				;;
+		esac
+
+		# APPLY TRIM AND TAG ENCAPSULATE
+		if [ $TRIM -eq 0 ]; then							# if we're leaving the output untrimmed, then...
+			[ $TAGS -lt 2 ] && MSG="$(echo "$MSG" | sed ':a;N;$!ba;s|\n|<br />|g')"	# replace any CR's with <br />'s		https://stackoverflow.com/questions/1251999/how-can-i-replace-each-newline-n-with-a-space-using-sed
+			[ $TAGS -eq 2 ] && MSG="$(echo "$MSG" | sed ":a;N;\$!ba;s|\n|${SUFFIX}\n${PREFIX}|g")"	# replace any CR's with XML tags (plus indentation)
+		else										# otherwise, do the same as above, but apply trimming
+			[ $TAGS -lt 2 ] && {
+				MSG="$(echo "$MSG" | sed 's|^\s*||;s|\s*$||')"			# trim pre/post spacing
+				MSG="$(echo -e "$MSG" | sed '/^$/d')"				# removes any blank lines
+				MSG="$(echo -e "$MSG" | sed ':a;N;$!ba;s|\n\s*|<br />|g')"	# convert CR's to <br />'s
+			}
+			[ $TAGS -eq 2 ] && {
+				MSG="$(echo "$MSG" | sed "s|^\s*||;s|\s*$||")"
+				MSG="$(echo -e "$MSG" | sed '/^$/d')"
+				MSG="$(echo -e "$MSG" | sed ":a;N;\$!ba;s|\n\s*|${SUFFIX}\n${PREFIX}|g")"
+			}
+			[ $TAGS -gt 2 ] && MSG="$(echo "$MSG" | sed 's|^\s*||;s|\s*$||')"
+		fi
+
+		# PROCESS XML
+		[ "$OUTPUT" = 'xmLive' ] && {
+			[ "$TAG" = 'failure' ] && [ $TAGS -eq 6 ] && PREFIX='<failure>' && SUFFIX="</failure>\n${SUFFIX}"			# for exitGracefully calls that need to close open tags while still showing <failure>
+			[ "$TAG" = 'failure' ] && [ "$XML_TAGS" = '' ] && PREFIX="\t${PREFIX}"							# for inline failure calls
+			[ "$TAG" = 'success' ] && [ "$XML_TAGS" = '' ] && PREFIX="${PREFIX}"							# for inline failure calls
+			[ "${PREFIX}${MSG}${SUFFIX}" != '' ] && echo -e${CR} "${PREFIX}${MSG}${SUFFIX}"						# to prevent blank lines from showing in output
+			( [ "$TAG" = 'success' ] || [ "$TAG" = 'failure' ] || [ $TAGS -eq 6 ] ) && echo '</xml>'
+		}
+		if [ "$OUTPUT" = 'xml' ]; then
+			if [ "$TAG" = 'success' ]; then
+				( echo "$XML" | grep -q '\\n' ) && echo -e "<s>\n    <xml>\n${XML}    </xml>\n</s>" || echo -e "<s>${XML}</s>"
+			elif [ "$TAG" = 'failure' ]; then
+				echo -e "<f><msg>${MSG}</msg></f>"
+			else
+				( ( [ $TAGS -eq 3 ] || [ $TAGS -eq 0 ] ) && [ "$CR" ] ) && CR='' || CR='\n'
+				XML="${XML}${PREFIX}${MSG}${SUFFIX}${CR}"
+			fi
+		fi
+	fi
 }
 
 
 
 
+# DEFINE BUILT-IN FUNCTIONS FOR INTERNAL USE
 
-
-
-
-# Screen Functions
-# ----------------
 
 # Usage syntax:	showConfiguration
 # Overview:	allows the user to interact with this screen instead of the main screen
@@ -235,13 +436,30 @@ DeviceDrivers() {
 # Usage syntax:	Desktop
 # Overview:	shows the desktop of the UI
 Desktop() {
+	local CONNECTIONS
+
 	clear
+
+	connections_load
+	echo -e "$RETURN" | grep ^'CATEGORY|bluetooth' | grep -q '1|1'$ && CONNECTIONS="${NAVY}{${BLUE}BT${NAVY}}" || CONNECTIONS="${NAVY}{${DARKGREY}BT${NAVY}}"
+	echo -e "$RETURN" | grep ^'CATEGORY|vpn' | grep -q '1|1'$ && CONNECTIONS="${CONNECTIONS} ${PURPLE}<${MAGENTA}VPN${PURPLE}>" || {
+		echo -e "$RETURN" | grep ^'CATEGORY|vpn' | grep -q '1|0'$ && CONNECTIONS="${CONNECTIONS} ${PURPLE}<${RED}VPN${PURPLE}>" || CONNECTIONS="${CONNECTIONS} ${PURPLE}<${DARKGREY}VPN${PURPLE}>"
+	}	
+	echo -e "$RETURN" | grep ^'CATEGORY|ethernet' | grep -q '1|1'$ && CONNECTIONS="${CONNECTIONS} ${TEAL}[${LIME}\x95${TEAL}]" || {
+		echo -e "$RETURN" | grep ^'CATEGORY|ethernet' | grep -q '1|0'$ && CONNECTIONS="${CONNECTIONS} ${TEAL}[${RED}\x95${TEAL}]" || CONNECTIONS="${CONNECTIONS} ${TEAL}[${DARKGREY}\x95${TEAL}]"
+	}
+	echo -e "$RETURN" | grep ^'CATEGORY|wireless' | grep -q '1|1'$ && CONNECTIONS="${CONNECTIONS} ${TEAL}\x5C${LIME}V${TEAL}/" || {
+		echo -e "$RETURN" | grep ^'CATEGORY|wireless' | grep -q '1|0'$ && CONNECTIONS="${CONNECTIONS} ${TEAL}\x5C${RED}^${TEAL}/" || CONNECTIONS="${CONNECTIONS} ${TEAL}\x5C${DARKGREY}^${TEAL}/"
+	}
+	echo -e "$RETURN" | grep ^'CATEGORY|cellular' | grep -q '1|1'$ && CONNECTIONS="${CONNECTIONS} ${GREEN}.:\xA6" || {
+		echo -e "$RETURN" | grep ^'CATEGORY|cellular' | grep -q '1|0'$ && CONNECTIONS="${CONNECTIONS} ${RED}.:\xA6" || CONNECTIONS="${CONNECTIONS} ${DARKGREY}.:\xA6"
+	}
 
 	echo
 	echo -e " ${GREY}Desktop${NORMAL}"
 	echo
 	printf "${PURPLE}${U} %-20s${NORMAL}    ${PURPLE}${U} %-54s${NORMAL}\n" "Navigation" "Information"
-	printf "  ${CYAN}[${TEAL}D${CYAN}]${BLUE} %-18s   ${BLUE}Name ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Device" "hostname.klgrading.local"
+	printf "  ${CYAN}[${TEAL}D${CYAN}]${BLUE} %-18s   ${BLUE}Name ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Device" "$(cat /etc/hostname)"
 	printf "  ${CYAN}[${TEAL}L${CYAN}]${BLUE} %-18s   ${BLUE}LAN  ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Local" "192.168.0.140"
 	printf "  ${CYAN}[${TEAL}N${CYAN}]${BLUE} %-18s   ${BLUE}WAN  ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Network" "176.123.4.56"
 	echo
@@ -257,7 +475,8 @@ Desktop() {
 	printf "  ${CYAN}[${TEAL}P${CYAN}]${BLUE} %-18s   ${BLUE}On   ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "State" "1 year, 27 days"				# (P)ower    uptime
 	echo
 	echo
-	echo -en "  ${NAVY}{${BLUE}BT${NAVY}} ${NAVY}<${DARKGREY}VPN${NAVY}> ${TEAL}[${DARKGREY}#${TEAL}] ${TEAL}\x5C${GREEN}${U}.:${YELLOW}${U}!${NORMAL}${TEAL}/ ${TEAL}(${GREEN}${U}.${YELLOW}${U}:${DARKGREY}${U}!${NORMAL}${TEAL}) ${GREY}${BLINK}(i)${NORMAL} ${DARKGREY}- ${BLUE}Tu 10/08 1:30P${NORMAL}: "
+#	echo -en "  ${NAVY}{${BLUE}BT${NAVY}} ${PURPLE}<${DARKGREY}VPN${PURPLE}> ${TEAL}[${DARKGREY}#${TEAL}] ${TEAL}\x5C${GREEN}${U}.:${YELLOW}${U}!${NORMAL}${TEAL}/ ${TEAL}(${GREEN}${U}.${YELLOW}${U}:${DARKGREY}${U}!${NORMAL}${TEAL}) ${GREY}${BLINK}(i)${NORMAL} ${DARKGREY}- ${BLUE}Tu 10/08 1:30P${NORMAL}: "
+	echo -en "  ${CONNECTIONS} ${GREY}${BLINK}(i)${NORMAL} ${DARKGREY}- ${BLUE}$(date +'%a %m/%d %I:%M%P')${NORMAL}: "
 
 	# NOTES:
 	#   bluetooth - darkgrey=disabled; blue=enabled
@@ -580,7 +799,20 @@ State() {
 
 
 
-MENU='H'							# start off with the Desktop
+
+
+
+
+
+
+# SOURCE FUNCTIONS
+
+[ -e "/bin/cli.de-connections" ] && . "/bin/cli.de-connections"									# Network connections
+[ -e "/usr/local/bin/cli.de-connections" ] && . "/usr/local/bin/cli.de-connections"						#   alternate location
+
+
+
+
 while [ "1" = "1" ]; do
 	[ "$MENU" == '' ] && read -n 1 MENU
 
