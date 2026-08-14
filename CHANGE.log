@@ -2,3 +2,12 @@
 - Implemented the 'Name' field value on Desktop
 - Implemented the connections symbols in the footer
 - Implemented the date in the footer
+
+2026/08/14
+- Added cellular and loopback entries to connections_load()
+- Added the '-z' parameter
+- Moved bin/cli.de-connections to lib/de.connections
+- Moved code into showFooter() and implemented throughout
+- Implemented the LAN,WAN,User,List,On field values on Desktop
+- Updated the 'Name' field value on Desktop
+- Renamed connections_load() to connections_status()

@@ -2,7 +2,7 @@
 # cli.de	The XiniX UI for command line
 #
 # Created	2025/10/08 by Dave Henderson (support@cliquesoft.org)
-# Updated	2026/13/08 by Dave Henderson (support@cliquesoft.org)
+# Updated	2026/14/08 by Dave Henderson (support@cliquesoft.org)
 #
 # Requirements:
 #	[
@@ -23,39 +23,42 @@
 # DEFAULT VARIABLE DEFINITIONS
 
 export DEBUG=0											# NOTE: making this a '2' will enable prompts
+export EXIT=TRUE										# whether or not the UI can be exited
 export RETURN=											# the return string from a function
+
+export LOG_ERRS='/var/log/cli.de.log'
 
 
 # -------------------- DO **NOT** EDIT BELOW THIS LINE --------------------
 
 
 # [system]
-COLORS='TRUE'											# if colors should be enabled by default (this is for setting via config file)
+COLORS=												# if colors should be enabled by default (this is for setting via config file)
 MENU='H'											# start off with the Desktop
 
 # [color]											other options include: 4=underscore, 5=blink, 7=inverse, 8=concealed (e.g. for passwords; can use ${BLACK} also)
-NORMAL="\e[0m"											# https://askubuntu.com/questions/528928/how-to-do-underline-bold-italic-strikethrough-color-background-and-size-i
-BLINK="\e[5m"
-INVERSE="\e[7m"
-HIDE="\e[8m"
-UL="\e[4m"											# bash only
+NORMAL=''											# https://askubuntu.com/questions/528928/how-to-do-underline-bold-italic-strikethrough-color-background-and-size-i
+BLINK=''
+INVERSE=''
+HIDE=''
+UL=''												# bash only
 
-BLACK="\e[0;30m"
-GARNET="\e[0;31m"
-GREEN="\e[0;32m"
-BROWN="\e[0;33m"
-NAVY="\e[0;34m"
-MAGENTA="\e[1;35m"
-TEAL="\e[0;36m"
-DARKGREY="\e[1;30m"
-GREY="\e[0;37m"
-RED="\e[1;31m"
-LIME="\e[1;32m"
-YELLOW="\e[1;33m"
-BLUE="\e[1;34m"
-PURPLE="\e[0;35m"
-CYAN="\e[1;36m"
-WHITE="\e[1;37m"
+BLACK=''
+GARNET=''
+GREEN=''
+BROWN=''
+NAVY=''
+MAGENTA=''
+TEAL=''
+DARKGREY=''
+GREY=''
+RED=''
+LIME=''
+YELLOW=''
+BLUE=''
+PURPLE=''
+CYAN=''
+WHITE=''
 
 
 
@@ -68,205 +71,56 @@ WHITE="\e[1;37m"
 # DEFINE BUILT-IN FUNCTIONS FOR EXPORT
 
 
-# Usage syntax: output TAG MESSAGE [TARGET] [CR] [TAGS] [TRIM]
-# Overview:	output to the target in the desired format
-# Parameters:
-# TAG		[string] the XML tag surrounding the message
-#		[ NOTE ]
-#			 - this value can be 'success' or 'failure' to a quick '<s><msg>MESSAGE</msg></s>' (or corresponding fail)
-#			 - the * represents whatever you pass as the value becomes the XML tag (e.g. 'step' becomes <step>...</step>)
-#			 - the * has no effect for plain text
-# MESSAGE	[string] the message to display/store
-# TARGET	[string] [optional] the target output: both (default), log, screen
-#		[ NOTE ]
-#			- if DEBUG>0 then 'log' will output to that log also
-# CR		[boolean][optional] if the prompt needs to add a character return at the end [0=no, 1=yes (default)]
-# TAGS		[number] [optional] defines XML tag encapsulation (default=1)
-#		[ NOTE ]
-#			 0 = none
-#			 1 = on (one set of tags)	line 1		to	<TAG>line 1
-#							line 2			      line 2</TAG>
-#			 2 = on (tags for each line)	line 1		to	<TAG>line 1</TAG>
-#							line 2			<TAG>line 2</TAG>
-#			 3 = on (parent open) 		title		to	<TAG>title
-#			 4 = on (parent alt open)	title		to	<TAG tag='title'>
-#			 5 = on (parent close)		title		to	</TAG>		NOTE: this is ignored when OUTPUT='text'
-#			 6 = on (closes all open)
-# TRIM		[boolean][optional] if the output needs to be trimmed of spaces, tabs, newlines at the beginning and end (default=off)
-output() {
-	local LINE=''
-	local ITEM=''
-	local PREFIX=''
-	local SUFFIX=''
-	local TAG="$1"
-	local MSG="$2"
-	local TARGET='both'
-	local CR=''
-	local TAGS=1
-	local TRIM=0
-	local TEMP=''
 
-	# DEFINE DEFAULT VALUES
-	[ "$3" ] && [ "$3" != '' ] && TARGET="$3"						# NOTE: we had to include the "!= ''" condition for exitGracefully (since it can pass a blank value)
-	[ "$4" ] && [ $4 -eq 0 ] && CR="n"
-	[ "$5" ] && TAGS=$5
-	[ "$6" ] && TRIM=$6
 
-	# MAKE VARIABLE CHANGES
-	[ "$TAG" = 'failure' ] && TEMP='ERROR: '						# this needs to execute regardless of OUTPUT value since this is for the logs
-	[ "$TAG" = 'warning' ] && TEMP='ALERT: '						# this needs to execute regardless of OUTPUT value since this is for the logs
+# DEFINE BUILT-IN FUNCTIONS FOR INTERNAL USE
 
-	# OUTPUT TO LOG
-	[ "$TARGET" != 'screen' ] && {
-		echo -e${CR} "${TEMP}${2}" | sed 's/{COLOR}//' >>"$LOG_ERRS"			# writes to log if value is: both, log		NOTE: we use $2 instead of $MSG to prevent '<br />' contamination; {COLOR} is used to prevent codes from leaking into the logs
-		[ $DEBUG -gt 0 ] && [ "$TARGET" = 'log' ] && echo -e${CR} "${TEMP}${2}" | sed 's/{COLOR}//' >>"$LOG_DBUG"
-		[ "$TARGET" = 'log' ] && return 1						# if we're only logging messages, then we can exit
+
+# Usage syntax:	showFooter
+# Overview:	constructs the common footer used in most screens below
+showFooter() {
+	local CONNECTIONS
+
+	connections_status
+	echo -e "$RETURN" | grep ^'CATEGORY|bluetooth' | grep -q '1|1'$ && CONNECTIONS="${NAVY}{${BLUE}BT${NAVY}}" || CONNECTIONS="${NAVY}{${DARKGREY}BT${NAVY}}"
+	echo -e "$RETURN" | grep ^'CATEGORY|vpn' | grep -q '1|1'$ && CONNECTIONS="${CONNECTIONS} ${PURPLE}<${MAGENTA}VPN${PURPLE}>" || {
+		echo -e "$RETURN" | grep ^'CATEGORY|vpn' | grep -q '1|0'$ && CONNECTIONS="${CONNECTIONS} ${PURPLE}<${RED}VPN${PURPLE}>" || CONNECTIONS="${CONNECTIONS} ${PURPLE}<${DARKGREY}VPN${PURPLE}>"
+	}	
+	echo -e "$RETURN" | grep ^'CATEGORY|ethernet' | grep -q '1|1'$ && CONNECTIONS="${CONNECTIONS} ${TEAL}[${LIME}\x95${TEAL}]" || {
+		echo -e "$RETURN" | grep ^'CATEGORY|ethernet' | grep -q '1|0'$ && CONNECTIONS="${CONNECTIONS} ${TEAL}[${RED}\x95${TEAL}]" || CONNECTIONS="${CONNECTIONS} ${TEAL}[${DARKGREY}\x95${TEAL}]"
+	}
+	echo -e "$RETURN" | grep ^'CATEGORY|wireless' | grep -q '1|1'$ && CONNECTIONS="${CONNECTIONS} ${TEAL}\x5C${LIME}V${TEAL}/" || {
+		echo -e "$RETURN" | grep ^'CATEGORY|wireless' | grep -q '1|0'$ && CONNECTIONS="${CONNECTIONS} ${TEAL}\x5C${RED}^${TEAL}/" || CONNECTIONS="${CONNECTIONS} ${TEAL}\x5C${DARKGREY}^${TEAL}/"
+	}
+	echo -e "$RETURN" | grep ^'CATEGORY|cellular' | grep -q '1|1'$ && CONNECTIONS="${CONNECTIONS} ${GREEN}.:\xA6" || {
+		echo -e "$RETURN" | grep ^'CATEGORY|cellular' | grep -q '1|0'$ && CONNECTIONS="${CONNECTIONS} ${RED}.:\xA6" || CONNECTIONS="${CONNECTIONS} ${DARKGREY}.:\xA6"
 	}
 
-	[ "$QUIET" = 'all' ] && [ "$TAG" != 'success' ] && return 1				# if we need to supress all visual output (except succes to close XML tags), then only write to the log if desired
-	[ "$QUIET" = 'errors' ] && [ "$TAG" != 'success' ] && [ "$TAG" != 'failure' ] && return 1						# if we need to only show errors (or success to close XML tags), but this isn't one of them, then exit (writing to the log if desired)
-	[ "$QUIET" = 'default' ] && ( [ "$TAG" = 'dependency' ] || [ "$TAG" = 'duplicate' ] ) && return 1					# if we need to show most output (success,failure,warning,notice,issue,note,location,package,directory,file,action,step,prompt), otherwise exit (writing to the log if desired)
-	[ "$QUIET" = 'verbose' ] && [ "$TAG" = 'duplicate' ] && return 1			# if we need to show everything but duplicates (warnings,dependency), then exit (writing to the log if desired)
+	echo -en "  ${CONNECTIONS} ${GREY}${BLINK}(i)${NORMAL} ${DARKGREY}- ${BLUE}$(date +'%a %m/%d %I:%M%P')${NORMAL}: "
 
-	# ADJUST MESSAGE AND OUTPUT TO SCREEN
-	if [ "$OUTPUT" = 'fifo' ]; then
-		[ $TAGS -eq 6 ] && return 1
+#	echo -en "  ${NAVY}{${BLUE}BT${NAVY}} ${PURPLE}<${DARKGREY}VPN${PURPLE}> ${TEAL}[${DARKGREY}#${TEAL}] ${TEAL}\x5C${GREEN}${U}.:${YELLOW}${U}!${NORMAL}${TEAL}/ ${TEAL}(${GREEN}${U}.${YELLOW}${U}:${DARKGREY}${U}!${NORMAL}${TEAL}) ${GREY}${BLINK}(i)${NORMAL} ${DARKGREY}- ${BLUE}Tu 10/08 1:30P${NORMAL}: "
 
-		[ "$TAG" = 'failure' ] && [ "$MSG" != ' [failure]' ] && PREFIX='ERROR: '	# NOTE: the MSG comparison is so that if exitGracefully() was called, then we don't need the prefix
-		IFS=$'\n'
-		for LINE in $(echo -e "${PREFIX}${MSG}${SUFFIX}"); do				# convert a multi-line MESSAGE (e.g. 'LINE1\nLINE2') into separate 'echo' calls
-			echo "$LINE" | sed 's/^\s*//;s/\s*$//' >"${DIR_TEMP}/output"		# also strip pre/post spacing (spaces, tabs) since FIFO's can't handle any of this
-		done
-	elif [ "$OUTPUT" = 'text' ]; then
-		[ $TAGS -eq 6 ] && return 1
+	# NOTES:
+	#   bluetooth - darkgrey=disabled; blue=enabled
+	#   NIC - darkgrey=disabled; red=enabled, but no address/connectivity; yellow=lan access, no internet; green=full access
+	#   wifi - green=strong, yellow=medium, red=none
+	#   cellular - green=strong, yellow=medium, red=none
+	#   info - darkgrey=no status change, blinking=something has occured and you need to look at the 'Info' screen
 
-		[ "${NORMAL}" ] && TEMP="\\\\${NORMAL}" || TEMP=''
-		MSG="$(echo "$MSG" | sed "s/{COLOR}/${TEMP}/")"					# the package name color in the processDependencies() output; this is so that color codes don't get into the logs
-		[ "$TAG" = 'failure' ] && [ "$MSG" = ' [failure]' ] && PREFIX="${RED}"
-		[ "$TAG" = 'failure' ] && [ "$MSG" != ' [failure]' ] && PREFIX="${RED}ERROR: ${NORMAL}"	# NOTE: the MSG comparison is so that if exitGracefully() was called, then we don't need the prefix
-		[ "$TAG" = 'success' ] && PREFIX="${GREEN}"
-		[ "$TAG" = 'warning' ] && PREFIX="${YELLOW}"					# used to display a warning message (e.g. ALERT: The package does not exist in the specified location.)
-		[ "$TAG" = 'warn' ] && PREFIX="${YELLOW}"					# used to display an inline warning (e.g. [active])
-		[ "$TAG" = 'notice' ] && PREFIX="${PURPLE}"					# [dryrun], [overwrite]
-		[ "$TAG" = 'action' ] && PREFIX="${TEAL}"					# Processing dependencies for the package...
-		[ "$TAG" = 'step' ] && PREFIX="${CYAN}"						# [install], [copy], [extract], ...
-		[ "$TAG" = 'location' ] && PREFIX="${PURPLE}"					# [home], [live], [root], [misc]
-		[ "$TAG" = 'package' ] && PREFIX="${PURPLE}"					# (bin) zip:					< in the final action section (e.g. 'Copying files to specified location...')
-		[ "$TAG" = 'directory' ] && PREFIX="${TEAL}"					# 2025-01-03:					< in the restore point listing
-		[ "$TAG" = 'file' ] && PREFIX="${BLUE}"						# (bin) zip:					< in the final action section (e.g. 'Copying files to specified location...')
-		[ "$TAG" = 'note' ] && PREFIX="${TEAL}"
-		[ "$TAG" = 'issue' ] && ( echo "$MSG" | grep -q ^' !missing!' ) && PREFIX="${RED}"						# !missing!			in the validation checks
-		[ "$TAG" = 'issue' ] && [ ! "$PREFIX" ] && PREFIX="${YELLOW}"
-		[ "$TAG" = 'dependency' ] && ( echo "$MSG" | grep -q ^'\[  local  \]' ) && PREFIX="${BLUE}"
-		[ "$TAG" = 'dependency' ] && ( echo "$MSG" | grep -q ^'\[ foreign \]' ) && PREFIX="${CYAN}"
-		[ "$TAG" = 'dependency' ] && ( echo "$MSG" | grep -q ^'\[ BASE OS \]' ) && PREFIX="${PURPLE}"					# [SYSTEM] (dev) bash		in the 'Processing dependencies for the package...' section
-		[ "$TAG" = 'dependency' ] && ( echo "$MSG" | grep -q ^'\[ optional\]' ) && PREFIX="${DARKGREY}"
-		[ "$TAG" = 'dependency' ] && ( echo "$MSG" | grep -qE ^'(\[  exist  \]|\[installed\])' ) && PREFIX="${GREEN}"
-		[ "$TAG" = 'dependency' ] && ( echo "$MSG" | grep -qE ^'(\[ alt dir \]|\[ ignored \]|\[ unloaded\])' ) && PREFIX="${YELLOW}"
-		[ "$TAG" = 'dependency' ] && ( echo "$MSG" | grep -qE ^'(\[ account \]|\[ flagged \]|\[ missing \]|\[ Source! \])' ) && PREFIX="${RED}"
-		[ "$TAG" = 'dependency' ] && [ ! "$PREFIX" ] && PREFIX="${BLUE}"
-		[ "$TAG" = 'duplicate' ] && ( echo "$MSG" | grep -q ^'\[duplicate\]' ) && PREFIX="${DARKGREY}"
-		echo -e${CR} "${PREFIX}${MSG}${SUFFIX}${NORMAL}"
-	elif [ "$OUTPUT" = 'xml' ] || [ "$OUTPUT" = 'xmLive' ]; then
-		# PROCESS OPENED TAGS
-		# if the tag is present after the first one in the list, then we need to close all the tags before it
-		if ( echo "$XML_TAGS" | grep -qE " $TAG " ); then
-			for ITEM in $(echo "$XML_TAGS"); do
-				TEMP="$(echo "$XML_TAGS" | sed -E 's/ $//;s/[a-z]+/\\t/g;s/ //g')" # create the proper preceeding tabs
-				XML_TAGS="$(echo "$XML_TAGS" | sed "s/^${ITEM} //")"		# remove the iterated TAG from the list
-				PREFIX="${PREFIX}${TEMP}</${ITEM}>\n"				# update the PREFIX to include each closing TAG
-				[ "$ITEM" = "$TAG" ] && break					# exit the 'for' as soon as we process the matching TAG
-			done
-		fi
-		# WARNING: these are two separate 'if' statements on purpose!
-		# if we're opening a new tag -AND- the tag is NOT already in the opened list, then add it to the beginning of the list
-		if ( [ $TAGS -eq 3 ] || [ $TAGS -eq 4 ] ) && [ "$(echo "$XML_TAGS" | cut -f 1 -d ' ')" != "$TAG" ]; then
-			XML_TAGS="$TAG $XML_TAGS"
-		# if we're opening a new tag -AND- the tag IS the first one in the opened list, then close the prior one first
-		elif ( [ $TAGS -eq 3 ] || [ $TAGS -eq 4 ] ) && [ "$(echo "$XML_TAGS" | cut -f 1 -d ' ')" = "$TAG" ]; then
-			TEMP="$(echo "$XML_TAGS" | sed -E 's/ $//;s/[a-z]+/\\t/g;s/ //g')"
-			PREFIX="${PREFIX}${TEMP}</${TAG}>\n"
-		# if we're closing an open tag -AND- the tag IS the first one in the list, then delete it from the list
-		elif [ $TAGS -eq 5 ] && [ "$(echo "$XML_TAGS" | cut -f 1 -d ' ')" = "$TAG" ]; then
-			XML_TAGS="$(echo "$XML_TAGS" | sed "s/^${TAG} //")"
-		fi
-
-		# PROCESS TAG AND INDENTATION							  NOTE: this MUST come below the 'PROCESS OPENED TAGS' section
-		TEMP="$(echo "$XML_TAGS" | sed -E 's/ $//;s/[a-z]+/\\t/g;s/ //g')"
-
-		[ "$XML_TAGS" ] && [ $TAGS -lt 3 ] && TEMP="\t${TEMP}"
-		case "$TAGS" in
-			0)	PREFIX=''							# if no tags are to be displayed (e.g. the MESSAGE contains them)
-				SUFFIX=''
-				;;
-			1|2)	PREFIX="${PREFIX}${TEMP}<${TAG}>"				# if both opening and closing tags need to be displayed
-				SUFFIX="</${TAG}>"
-				;;
-			3)	[ ! "$CR" ] && PREFIX="${PREFIX}${TEMP}<${TAG}>\n${TEMP}\t"	# if only the opening tag needs to be displayed
-				[ "$CR" ] && PREFIX="${PREFIX}${TEMP}<${TAG}>"			#   WARNING: the CR detection here is backwards since a value of 'n' means NOT to CR!
-				SUFFIX=''
-				;;
-			4)	PREFIX="${PREFIX}${TEMP}<${TAG} tag=\"$(echo -e "$2" | sed 's|^\s*||;s|\s*$||;/^$/d')\">"			# if only the alt opening tag needs to be displayed
-				SUFFIX=''
-				MSG=''								#   erase this value since it's already been added to the output
-				;;
-			5)	PREFIX=''							# if only the closing tag needs to be displayed; this is typically used to close an open tag on the same line (e.g. "<action>Doing some action: [done]</action>")
-				SUFFIX="</${TAG}>"
-				;;
-			6)	PREFIX=''							# if all the closing tags need to be displayed
-				for ITEM in $(echo "$XML_TAGS"); do
-					SUFFIX="${SUFFIX}${TEMP}</${ITEM}>\n"
-					XML_TAGS="$(echo "$XML_TAGS" | sed "s/^${ITEM} //")"	# " (this is to return the coloring correctly in gedit)
-					TEMP="$(echo "$XML_TAGS" | sed -E 's/ $//;s/[a-z]+/\\t/g;s/ //g')"
-				done
-				[ "$OUTPUT" = 'xml' ] && XML="${XML}${SUFFIX}"
-				[ "$OUTPUT" = 'xmLive' ] && SUFFIX="$(echo "${SUFFIX}" | sed 's/\\n$//')"					# cleans up trailing blank line in output
-				;;
-		esac
-
-		# APPLY TRIM AND TAG ENCAPSULATE
-		if [ $TRIM -eq 0 ]; then							# if we're leaving the output untrimmed, then...
-			[ $TAGS -lt 2 ] && MSG="$(echo "$MSG" | sed ':a;N;$!ba;s|\n|<br />|g')"	# replace any CR's with <br />'s		https://stackoverflow.com/questions/1251999/how-can-i-replace-each-newline-n-with-a-space-using-sed
-			[ $TAGS -eq 2 ] && MSG="$(echo "$MSG" | sed ":a;N;\$!ba;s|\n|${SUFFIX}\n${PREFIX}|g")"	# replace any CR's with XML tags (plus indentation)
-		else										# otherwise, do the same as above, but apply trimming
-			[ $TAGS -lt 2 ] && {
-				MSG="$(echo "$MSG" | sed 's|^\s*||;s|\s*$||')"			# trim pre/post spacing
-				MSG="$(echo -e "$MSG" | sed '/^$/d')"				# removes any blank lines
-				MSG="$(echo -e "$MSG" | sed ':a;N;$!ba;s|\n\s*|<br />|g')"	# convert CR's to <br />'s
-			}
-			[ $TAGS -eq 2 ] && {
-				MSG="$(echo "$MSG" | sed "s|^\s*||;s|\s*$||")"
-				MSG="$(echo -e "$MSG" | sed '/^$/d')"
-				MSG="$(echo -e "$MSG" | sed ":a;N;\$!ba;s|\n\s*|${SUFFIX}\n${PREFIX}|g")"
-			}
-			[ $TAGS -gt 2 ] && MSG="$(echo "$MSG" | sed 's|^\s*||;s|\s*$||')"
-		fi
-
-		# PROCESS XML
-		[ "$OUTPUT" = 'xmLive' ] && {
-			[ "$TAG" = 'failure' ] && [ $TAGS -eq 6 ] && PREFIX='<failure>' && SUFFIX="</failure>\n${SUFFIX}"			# for exitGracefully calls that need to close open tags while still showing <failure>
-			[ "$TAG" = 'failure' ] && [ "$XML_TAGS" = '' ] && PREFIX="\t${PREFIX}"							# for inline failure calls
-			[ "$TAG" = 'success' ] && [ "$XML_TAGS" = '' ] && PREFIX="${PREFIX}"							# for inline failure calls
-			[ "${PREFIX}${MSG}${SUFFIX}" != '' ] && echo -e${CR} "${PREFIX}${MSG}${SUFFIX}"						# to prevent blank lines from showing in output
-			( [ "$TAG" = 'success' ] || [ "$TAG" = 'failure' ] || [ $TAGS -eq 6 ] ) && echo '</xml>'
-		}
-		if [ "$OUTPUT" = 'xml' ]; then
-			if [ "$TAG" = 'success' ]; then
-				( echo "$XML" | grep -q '\\n' ) && echo -e "<s>\n    <xml>\n${XML}    </xml>\n</s>" || echo -e "<s>${XML}</s>"
-			elif [ "$TAG" = 'failure' ]; then
-				echo -e "<f><msg>${MSG}</msg></f>"
-			else
-				( ( [ $TAGS -eq 3 ] || [ $TAGS -eq 0 ] ) && [ "$CR" ] ) && CR='' || CR='\n'
-				XML="${XML}${PREFIX}${MSG}${SUFFIX}${CR}"
-			fi
-		fi
-	fi
+	# https://stackoverflow.com/questions/657130/fastest-ways-to-move-the-cursor-on-a-terminal-command-line
+	# https://unix.stackexchange.com/questions/210325/posix-command-that-moves-cursor-to-specific-position-in-terminal-window
 }
 
 
 
 
-# DEFINE BUILT-IN FUNCTIONS FOR INTERNAL USE
+
+
+
+
+
+
+# --- Screens ---
 
 
 # Usage syntax:	showConfiguration
@@ -388,7 +242,7 @@ Device() {
 		printf "  ${CYAN}[${TEAL}P${CYAN}]${BLUE} %-18s\n" "State"
 		echo
 		echo
-		echo -en "  ${NAVY}{${BLUE}BT${NAVY}} ${NAVY}<${DARKGREY}VPN${NAVY}> ${TEAL}[${DARKGREY}#${TEAL}] ${TEAL}\x5C${GREEN}${U}.:${YELLOW}${U}!${NORMAL}${TEAL}/ ${TEAL}(${GREEN}${U}.${YELLOW}${U}:${DARKGREY}${U}!${NORMAL}${TEAL}) ${GREY}${BLINK}(i)${NORMAL} ${DARKGREY}- ${BLUE}Tu 10/08 1:30P${NORMAL}: "
+		showFooter
 
 		read -n 1 MENU
 
@@ -436,57 +290,40 @@ DeviceDrivers() {
 # Usage syntax:	Desktop
 # Overview:	shows the desktop of the UI
 Desktop() {
-	local CONNECTIONS
+	local LEVELS
+
+	device_status
+	LEVELS="Aud $(echo -e $RETURN | grep Volume | cut -d '|' -f 3), Scr $(echo -e $RETURN | grep Brightness | cut -d '|' -f 3), Bat $(echo -e $RETURN | grep Battery | cut -d '|' -f 3)"
 
 	clear
 
-	connections_load
-	echo -e "$RETURN" | grep ^'CATEGORY|bluetooth' | grep -q '1|1'$ && CONNECTIONS="${NAVY}{${BLUE}BT${NAVY}}" || CONNECTIONS="${NAVY}{${DARKGREY}BT${NAVY}}"
-	echo -e "$RETURN" | grep ^'CATEGORY|vpn' | grep -q '1|1'$ && CONNECTIONS="${CONNECTIONS} ${PURPLE}<${MAGENTA}VPN${PURPLE}>" || {
-		echo -e "$RETURN" | grep ^'CATEGORY|vpn' | grep -q '1|0'$ && CONNECTIONS="${CONNECTIONS} ${PURPLE}<${RED}VPN${PURPLE}>" || CONNECTIONS="${CONNECTIONS} ${PURPLE}<${DARKGREY}VPN${PURPLE}>"
-	}	
-	echo -e "$RETURN" | grep ^'CATEGORY|ethernet' | grep -q '1|1'$ && CONNECTIONS="${CONNECTIONS} ${TEAL}[${LIME}\x95${TEAL}]" || {
-		echo -e "$RETURN" | grep ^'CATEGORY|ethernet' | grep -q '1|0'$ && CONNECTIONS="${CONNECTIONS} ${TEAL}[${RED}\x95${TEAL}]" || CONNECTIONS="${CONNECTIONS} ${TEAL}[${DARKGREY}\x95${TEAL}]"
-	}
-	echo -e "$RETURN" | grep ^'CATEGORY|wireless' | grep -q '1|1'$ && CONNECTIONS="${CONNECTIONS} ${TEAL}\x5C${LIME}V${TEAL}/" || {
-		echo -e "$RETURN" | grep ^'CATEGORY|wireless' | grep -q '1|0'$ && CONNECTIONS="${CONNECTIONS} ${TEAL}\x5C${RED}^${TEAL}/" || CONNECTIONS="${CONNECTIONS} ${TEAL}\x5C${DARKGREY}^${TEAL}/"
-	}
-	echo -e "$RETURN" | grep ^'CATEGORY|cellular' | grep -q '1|1'$ && CONNECTIONS="${CONNECTIONS} ${GREEN}.:\xA6" || {
-		echo -e "$RETURN" | grep ^'CATEGORY|cellular' | grep -q '1|0'$ && CONNECTIONS="${CONNECTIONS} ${RED}.:\xA6" || CONNECTIONS="${CONNECTIONS} ${DARKGREY}.:\xA6"
-	}
+	echo -n "Obtaining this devices WAN IP address... "
+	TEMP=$(curl -f -s 'http://ip.digital-pipe.com')
 
-	echo
-	echo -e " ${GREY}Desktop${NORMAL}"
+	clear
+
+#	echo
+#	echo -e " ${GREY}${UL}Desktop${NORMAL}"
 	echo
 	printf "${PURPLE}${U} %-20s${NORMAL}    ${PURPLE}${U} %-54s${NORMAL}\n" "Navigation" "Information"
-	printf "  ${CYAN}[${TEAL}D${CYAN}]${BLUE} %-18s   ${BLUE}Name ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Device" "$(cat /etc/hostname)"
-	printf "  ${CYAN}[${TEAL}L${CYAN}]${BLUE} %-18s   ${BLUE}LAN  ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Local" "192.168.0.140"
-	printf "  ${CYAN}[${TEAL}N${CYAN}]${BLUE} %-18s   ${BLUE}WAN  ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Network" "176.123.4.56"
+	printf "  ${CYAN}[${TEAL}D${CYAN}]${BLUE} %-18s   ${BLUE}Name ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Device" "$(hostname).$(cat /etc/resolv.conf 2>/dev/null | grep search | sed 's/.* //')"
+	printf "  ${CYAN}[${TEAL}L${CYAN}]${BLUE} %-18s   ${BLUE}LAN  ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Local" "$(ifconfig | grep 'inet addr:' | grep -v '127.0.0.1' | sed 's/ *.*addr://;s/ .*//' | tr '\n' ',' | sed 's/,$//;s/,/, /g')"
+	printf "  ${CYAN}[${TEAL}N${CYAN}]${BLUE} %-18s   ${BLUE}WAN  ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Network" "${TEMP}"
 	echo
-	printf "  ${CYAN}[${TEAL}H${CYAN}]${DARKGREY} %-18s   ${BLUE}User ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Desktop" "Siege (Dave Henderson)"			# (H)ome
-	printf "  ${CYAN}[${TEAL}S${CYAN}]${BLUE} %-18s   ${BLUE}Last ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Social" "Email @ 1:34p"
+#	printf "  ${CYAN}[${TEAL}H${CYAN}]${DARKGREY} %-18s   ${BLUE}User ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Desktop" "${USER} ($(cat /etc/passwd | grep ^siege: | cut -d ':' -f 5 | sed 's/|.*//'))"			# (H)ome
+	printf "  ${DARKGREY}>>> ${UL}%-18s${NORMAL}   ${BLUE}User ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Desktop" "${USER} ($(cat /etc/passwd | grep ^siege: | cut -d ':' -f 5 | sed 's/|.*//'))"			# (H)ome
+	printf "  ${CYAN}[${TEAL}S${CYAN}]${BLUE} %-18s   ${BLUE}Last ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Social" ""						# left off - "Email @ 1:34p"
 	echo
-	printf "  ${CYAN}[${TEAL}C${CYAN}]${BLUE} %-18s   ${BLUE}List ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Connections" "JBLSpeaker..., ProtonVPN Mi..., DPIAP01"	# no reason to show bluetooth or NIC on/off (they can see that below)
+	printf "  ${CYAN}[${TEAL}C${CYAN}]${BLUE} %-18s   ${BLUE}List ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Connections" ""					# left off - "JBLSpeaker..., ProtonVPN Mi..., AP01"	# no reason to show bluetooth or NIC on/off (they can see that below)
 	printf "  ${CYAN}[${TEAL}I${CYAN}]${BLUE} %-18s   ${BLUE}Last ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Info" "Low disk space"
-	printf "  ${CYAN}[${TEAL}E${CYAN}]${BLUE} %-18s   ${BLUE}Next ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Epoch" "Meeting @ 2:00pm"
-	printf "  ${CYAN}[${TEAL}V${CYAN}]${BLUE} %-18s   ${BLUE}List ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Levels" "Aud 100%, Scrn 85%, Bat 100%"
-	printf "  ${CYAN}[${TEAL}W${CYAN}]${BLUE} %-18s   ${BLUE}     ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Widgets" "Anything a widget may display here"
+	printf "  ${CYAN}[${TEAL}E${CYAN}]${BLUE} %-18s   ${BLUE}Next ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Epoch" ""						# left off - "Meeting @ 2:00pm"
+	printf "  ${CYAN}[${TEAL}V${CYAN}]${BLUE} %-18s   ${BLUE}List ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Levels" "$LEVELS"
+	printf "  ${CYAN}[${TEAL}W${CYAN}]${BLUE} %-18s   ${BLUE}     ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Widgets" ""						# left off - "Anything a widget may display here"
 	echo
-	printf "  ${CYAN}[${TEAL}P${CYAN}]${BLUE} %-18s   ${BLUE}On   ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "State" "1 year, 27 days"				# (P)ower    uptime
+	printf "  ${CYAN}[${TEAL}P${CYAN}]${BLUE} %-18s   ${BLUE}On   ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "State" "$(uptime -p | sed 's/^up //')"			# (P)ower    uptime
 	echo
 	echo
-#	echo -en "  ${NAVY}{${BLUE}BT${NAVY}} ${PURPLE}<${DARKGREY}VPN${PURPLE}> ${TEAL}[${DARKGREY}#${TEAL}] ${TEAL}\x5C${GREEN}${U}.:${YELLOW}${U}!${NORMAL}${TEAL}/ ${TEAL}(${GREEN}${U}.${YELLOW}${U}:${DARKGREY}${U}!${NORMAL}${TEAL}) ${GREY}${BLINK}(i)${NORMAL} ${DARKGREY}- ${BLUE}Tu 10/08 1:30P${NORMAL}: "
-	echo -en "  ${CONNECTIONS} ${GREY}${BLINK}(i)${NORMAL} ${DARKGREY}- ${BLUE}$(date +'%a %m/%d %I:%M%P')${NORMAL}: "
-
-	# NOTES:
-	#   bluetooth - darkgrey=disabled; blue=enabled
-	#   NIC - darkgrey=disabled; red=enabled, but no address/connectivity; yellow=lan access, no internet; green=full access
-	#   wifi - green=strong, yellow=medium, red=none
-	#   cellular - green=strong, yellow=medium, red=none
-	#   info - darkgrey=no status change, blinking=something has occured and you need to look at the 'Info' screen
-
-	# https://stackoverflow.com/questions/657130/fastest-ways-to-move-the-cursor-on-a-terminal-command-line
-	# https://unix.stackexchange.com/questions/210325/posix-command-that-moves-cursor-to-specific-position-in-terminal-window
+	showFooter
 }
 
 
@@ -505,8 +342,8 @@ Info() {
 	while ( ! echo "${MENU}" | grep -q '[A-Z]' ); do	# as long as no capital letter was pressed (since that should return to the bottom 'while' loop)
 		clear
 
-		echo
-		echo -e " ${GREY}Info${NORMAL}"
+#		echo
+#		echo -e " ${GREY}Info${NORMAL}"
 		echo
 		printf "${PURPLE}${U} %-20s${NORMAL}    ${PURPLE}${U} %-54s${NORMAL}\n" "Navigation" "Actions"
 		printf "  ${CYAN}[${TEAL}D${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}c${CYAN}] ${BLUE}%-49s\n" "Device" "Cliquesoft Announcements"
@@ -517,7 +354,8 @@ Info() {
 		printf "  ${CYAN}[${TEAL}S${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}s${CYAN}] ${BLUE}%-49s\n" "Social" "Software"
 		printf "                           ${CYAN}[${TEAL}h${CYAN}] ${BLUE}%-49s\n" "Hardware"
 		printf "  ${CYAN}[${TEAL}C${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}l${CYAN}] ${BLUE}%-49s\n" "Connections" "Health"
-		printf "  ${CYAN}[${TEAL}I${CYAN}]${DARKGREY} %-18s\n" "Info"
+#		printf "  ${CYAN}[${TEAL}I${CYAN}]${DARKGREY} %-18s\n" "Info"
+		printf "  ${DARKGREY}>>> ${UL}%-18s${NORMAL}\n" "Info"
 		printf "  ${CYAN}[${TEAL}E${CYAN}]${BLUE} %-18s\n" "Epoch"
 		printf "  ${CYAN}[${TEAL}V${CYAN}]${BLUE} %-18s\n" "Levels"
 		printf "  ${CYAN}[${TEAL}W${CYAN}]${BLUE} %-18s\n" "Widgets"
@@ -525,7 +363,7 @@ Info() {
 		printf "  ${CYAN}[${TEAL}P${CYAN}]${BLUE} %-18s\n" "State"
 		echo
 		echo
-		echo -en "  ${NAVY}{${BLUE}BT${NAVY}} ${NAVY}<${DARKGREY}VPN${NAVY}> ${TEAL}[${DARKGREY}#${TEAL}] ${TEAL}\x5C${GREEN}${U}.:${YELLOW}${U}!${NORMAL}${TEAL}/ ${TEAL}(${GREEN}${U}.${YELLOW}${U}:${DARKGREY}${U}!${NORMAL}${TEAL}) ${GREY}${BLINK}(i)${NORMAL} ${DARKGREY}- ${BLUE}Tu 10/08 1:30P${NORMAL}: "
+		showFooter
 
 		read -n 1 MENU
 
@@ -757,7 +595,7 @@ State() {
 		printf "  ${CYAN}[${TEAL}P${CYAN}]${DARKGREY} %-18s\n" "State"
 		echo
 		echo
-		echo -en "  ${NAVY}{${BLUE}BT${NAVY}} ${NAVY}<${DARKGREY}VPN${NAVY}> ${TEAL}[${DARKGREY}#${TEAL}] ${TEAL}\x5C${GREEN}${U}.:${YELLOW}${U}!${NORMAL}${TEAL}/ ${TEAL}(${GREEN}${U}.${YELLOW}${U}:${DARKGREY}${U}!${NORMAL}${TEAL}) ${GREY}${BLINK}(i)${NORMAL} ${DARKGREY}- ${BLUE}Tu 10/08 1:30P${NORMAL}: "
+		showFooter
 
 		read -n 1 MENU
 
@@ -807,8 +645,63 @@ State() {
 
 # SOURCE FUNCTIONS
 
-[ -e "/bin/cli.de-connections" ] && . "/bin/cli.de-connections"									# Network connections
-[ -e "/usr/local/bin/cli.de-connections" ] && . "/usr/local/bin/cli.de-connections"						#   alternate location
+[ -e "/lib/de.connections" ] && . "/lib/de.connections"						# Network connections
+[ -e "/usr/local/lib/de.connections" ] && . "/usr/local/lib/de.connections"			#   alternate location
+[ -e "/lib/de.state" ] && . "/lib/de.state"							# Device state
+[ -e "/usr/local/lib/de.state" ] && . "/usr/local/lib/de.state"
+
+
+
+
+if [ "$1" = '--help' ]; then									# displays ACTION and OPTION help for this script
+	TEMP="${0##*/}"										# isolate just the script name
+
+	echo
+	echo " A command line user interface for embedded, low resource, and IoT devices that"
+	echo " can be accessed locally with a KVM or remotely using ssh."
+	echo
+	echo "  Usage: ${TEMP} [OPTIONS]"
+	echo
+	echo '  OPTIONS:'
+	echo '	-Z   add color to the output'
+	echo
+	exit 0
+else
+	# PROCESS PASSED PARAMETERS
+	while getopts Z OPTION; do								# NOTE: the ':' indicates that the parameter requires a value!
+		case ${OPTION} in
+			Z) COLORS=TRUE ;;
+			*) exit 1 ;;								# NOTE: since 'getopts' presents it own error, we don't need to do so here
+		esac
+	done
+
+
+	# PROCESS COLORS
+	if [ "$COLORS" ]; then									# NOTE: the COLORS variable is a config file setting
+		NORMAL="\e[0m"
+		BLINK="\e[5m"
+		INVERSE="\e[7m"
+		HIDE="\e[8m"
+		UL="\e[4m"
+
+		BLACK="\e[0;30m"
+		GARNET="\e[0;31m"
+		GREEN="\e[0;32m"
+		BROWN="\e[0;33m"
+		NAVY="\e[0;34m"
+		MAGENTA="\e[1;35m"
+		TEAL="\e[0;36m"
+		DARKGREY="\e[1;30m"
+		GREY="\e[0;37m"
+		RED="\e[1;31m"
+		LIME="\e[1;32m"
+		YELLOW="\e[1;33m"
+		BLUE="\e[1;34m"
+		PURPLE="\e[0;35m"
+		CYAN="\e[1;36m"
+		WHITE="\e[1;37m"
+	fi
+fi
 
 
 
@@ -820,6 +713,8 @@ while [ "1" = "1" ]; do
 		'D') VIEWING="${MENU}"
 			Device
 			continue				# since this function uses MENU also, we need to iterate the 'while' loop to use its stored value
+			;;
+		'Q') [ "$EXIT" ] && exit || Desktop
 			;;
 		'L')
 			;;

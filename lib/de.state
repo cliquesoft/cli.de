@@ -1,0 +1,93 @@
+#!/bin/sh
+# de.state	The functions for device status
+#
+# Created	2026/14/08 by Dave Henderson (support@cliquesoft.org)
+# Updated	2026/14/08 by Dave Henderson (support@cliquesoft.org)
+#
+# Requirements:
+#	[
+#	cat		busybox/coreutils
+#	clear		?
+#	curl		curl
+#	dos2unix	busybox/?
+#	echo		busybox/coreutils
+#	grep		busybox/grep
+#	ifconfig	busybox/net-tools
+#	printf		busybox/?
+#	sed		busybox/sed
+#	tr		busybox/coreutils
+
+
+
+
+# DEFAULT VARIABLE DEFINITIONS
+
+#CONNECTIONS_CELL=' rmnet wman'									# NOTE: add all mainstream prefixes used by Linux distros for cellular network connections
+#CONNECTIONS_VPNS=' tun'										#   same for vpn's
+#CONNECTIONS_WIFI=' wlan'									#   same for wireless
+#CONNECTIONS_WIRE=' eno eth usb'									#   same for wired
+
+
+# -------------------- DO **NOT** EDIT BELOW THIS LINE --------------------
+
+
+# [system]
+
+
+
+
+# -------------------------------------------------------------------------
+
+
+
+
+# DEFINE BUILT-IN FUNCTIONS FOR EXPORT
+
+
+
+
+# DEFINE BUILT-IN FUNCTIONS FOR INTERNAL USE
+
+
+# Usage syntax: device_status
+# Overview:	loads various information relating to the device
+# Parameters:
+device_status() {
+	local BAT
+	local SCR
+	local VOL
+
+	local CURR
+	local FULL
+
+	# http://askubuntu.com/questions/149054/how-to-change-lcd-brightness-from-command-line-or-via-script
+	# http://stackoverflow.com/questions/12312392/getting-screen-brightness-in-a-linux-kernel-module
+	# http://askubuntu.com/questions/62249/how-do-you-change-brightness-color-and-sharpness-from-command-line
+
+	# http://unix.stackexchange.com/questions/89571/how-to-get-volume-level-from-the-command-line
+	# http://www.tldp.org/HOWTO/Alsa-sound-6.html
+
+	# http://unix.stackexchange.com/questions/150816/how-can-i-lazily-read-output-from-xrandr
+	# https://wiki.archlinux.org/index.php/Xrandr
+
+	# https://bbs.archlinux.org/viewtopic.php?id=1809
+	# https://blmath.wordpress.com/2010/03/19/bash-function-to-get-battery-charge/
+
+	SCR=$(xbacklight -d :0 -get 2>>"$LOG_ERRS" | sed 's/\..*//' || echo '-')				# get the 'Brightness' value
+
+	VOL=$(amixer get Master 2>>"$LOG_ERRS" | tail -n +5 | head -n 1 || echo '-')				# gets the current (Master) speaker volume
+	( echo "$VOL" | grep -q '\[off\]'$ ) && VOL='mute' || {
+		VOL=${VOL#*[}											# remove all the prior output before the start of the volume level
+		VOL=${VOL%%%*}%											# isolate just the volume level
+	}
+
+	CURR=$(cat /sys/class/power_supply/BAT0/charge_now 2>/dev/null || echo 0)				# get battery charge
+	FULL=$(cat /sys/class/power_supply/BAT0/charge_full_design 2>/dev/null || echo 1)
+	BAT=$(echo "scale=4; ${CURR}/${FULL}*100" | bc 2>>"$LOG_ERRS" || echo 0)				# NOTE: the trailing 'echo 0' is a safety call in case there is a problem with 'bc'
+
+	RETURN="Brightness|Screen|${SCR}%"
+	RETURN="${RETURN}\nVolume|Master|${VOL}"
+	RETURN="${RETURN}\nBattery|BAT0|${BAT%.*}%"
+}
+
+
