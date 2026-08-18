@@ -81,7 +81,7 @@ WHITE=''
 showFooter() {
 	local CONNECTIONS
 
-	connections_status
+	Connections_Status
 	echo -e "$RETURN" | grep ^'CATEGORY|bluetooth' | grep -q '1|1'$ && CONNECTIONS="${NAVY}{${BLUE}BT${NAVY}}" || CONNECTIONS="${NAVY}{${DARKGREY}BT${NAVY}}"
 	echo -e "$RETURN" | grep ^'CATEGORY|vpn' | grep -q '1|1'$ && CONNECTIONS="${CONNECTIONS} ${PURPLE}<${MAGENTA}VPN${PURPLE}>" || {
 		echo -e "$RETURN" | grep ^'CATEGORY|vpn' | grep -q '1|0'$ && CONNECTIONS="${CONNECTIONS} ${PURPLE}<${RED}VPN${PURPLE}>" || CONNECTIONS="${CONNECTIONS} ${PURPLE}<${DARKGREY}VPN${PURPLE}>"
@@ -96,9 +96,8 @@ showFooter() {
 		echo -e "$RETURN" | grep ^'CATEGORY|cellular' | grep -q '1|0'$ && CONNECTIONS="${CONNECTIONS} ${RED}.:\xA6" || CONNECTIONS="${CONNECTIONS} ${DARKGREY}.:\xA6"
 	}
 
-	echo -en "  ${CONNECTIONS} ${GREY}${BLINK}(i)${NORMAL} ${DARKGREY}- ${BLUE}$(date +'%a %m/%d %I:%M%P')${NORMAL}: "
-
 #	echo -en "  ${NAVY}{${BLUE}BT${NAVY}} ${PURPLE}<${DARKGREY}VPN${PURPLE}> ${TEAL}[${DARKGREY}#${TEAL}] ${TEAL}\x5C${GREEN}${U}.:${YELLOW}${U}!${NORMAL}${TEAL}/ ${TEAL}(${GREEN}${U}.${YELLOW}${U}:${DARKGREY}${U}!${NORMAL}${TEAL}) ${GREY}${BLINK}(i)${NORMAL} ${DARKGREY}- ${BLUE}Tu 10/08 1:30P${NORMAL}: "
+	echo -en "  ${CONNECTIONS} ${GREY}(${BLINK}${WHITE}i${GREY})${NORMAL} ${DARKGREY}- ${BLUE}$(date +'%a %m/%d %I:%M%P')${NORMAL}: "
 
 	# NOTES:
 	#   bluetooth - darkgrey=disabled; blue=enabled
@@ -109,6 +108,25 @@ showFooter() {
 
 	# https://stackoverflow.com/questions/657130/fastest-ways-to-move-the-cursor-on-a-terminal-command-line
 	# https://unix.stackexchange.com/questions/210325/posix-command-that-moves-cursor-to-specific-position-in-terminal-window
+}
+
+
+# Usage syntax:	checkInternet
+# Overview:	checks that the device has a valid Internet connection
+# Returns:	0: LAN=yes, WAN=yes; 1: LAN=yes, WAN=no; 2: LAN=no, WAN=no
+checkInternet() {
+	# NOTE: this was added to make sure we have an internet connection before performing certain tasks (e.g. trying to load the help screen)
+	ifconfig | grep -q Bcast || {
+		echo ' [failure]'
+		return 2
+	}
+	ping -c 1 www.google.com >/dev/null 2>&1 || {
+		echo ' [failure]'
+		return 1
+	}
+
+	echo ' [success]'
+	return 0
 }
 
 
@@ -292,7 +310,7 @@ DeviceDrivers() {
 Desktop() {
 	local LEVELS
 
-	device_status
+	state_status
 	LEVELS="Aud $(echo -e $RETURN | grep Volume | cut -d '|' -f 3), Scr $(echo -e $RETURN | grep Brightness | cut -d '|' -f 3), Bat $(echo -e $RETURN | grep Battery | cut -d '|' -f 3)"
 
 	clear
@@ -368,18 +386,34 @@ Info() {
 		read -n 1 MENU
 
 		case "$MENU" in
-			'c') clear
+			'c')	clear
+
+				# first check for an internet connection
+				echo -n "Checking for an Internet connection:"
+				checkInternet
+				echo -n "Obtaining any available announcements... "
+				Info_Announcements
+#echo $RETURN
+#read
+
+				clear
+
 				echo
 				printf " ${GREY}Info ${BLUE}> ${GREY}Cliquesoft Announcements %-35s  ${CYAN}[${TEAL}<${CYAN}] ${BLUE}%-6s${NORMAL}\n" "" "Back"
 				echo
 				printf "${PURPLE}${U} %-79s${NORMAL}\n" "Announcements"
-				printf "  ${CYAN}[${TEAL}1${CYAN}] ${BLUE}%-72s\n" "There's a new feature added to XiniX!"
-				printf "  ${CYAN}[${TEAL}2${CYAN}] ${BLUE}%-72s\n" "Big changes coming to dittodata in 2026"
-				printf "  ${CYAN}[${TEAL}3${CYAN}] ${BLUE}%-72s\n" "Cliquesoft has just released a new project"
+				for TEMP in $RETURN; do
+					TEMP=$(echo "$TEMP" | sed 's/.*tag="/${CYAN}[${TEAL}/;s/">/${CYAN}] /;s|</alert>$||')
+					echo -e $TEMP
+				done
+#				printf "  ${CYAN}[${TEAL}1${CYAN}] ${BLUE}%-72s\n" "There's a new feature added to XiniX!"
+#				printf "  ${CYAN}[${TEAL}2${CYAN}] ${BLUE}%-72s\n" "Big changes coming to dittodata in 2026"
+#				printf "  ${CYAN}[${TEAL}3${CYAN}] ${BLUE}%-72s\n" "Cliquesoft has just released a new project"
 				echo
 				echo
-				echo -en "  ${BLUE}Which annoucement would you like to read? "
-				read -n 1
+#				echo -en "  ${BLUE}Which annoucement would you like to read? "
+				echo -en "  ${BLUE}Press any key to continue... "
+				read						# NOTE: can't add the '-n 1' since the announcements could be in the double digits
 				# this will then go to an InfoRead screen to read the item
 				;;
 
@@ -647,6 +681,8 @@ State() {
 
 [ -e "/lib/de.connections" ] && . "/lib/de.connections"						# Network connections
 [ -e "/usr/local/lib/de.connections" ] && . "/usr/local/lib/de.connections"			#   alternate location
+[ -e "/lib/de.info" ] && . "/lib/de.info"							# Device information
+[ -e "/usr/local/lib/de.info" ] && . "/usr/local/lib/de.info"
 [ -e "/lib/de.state" ] && . "/lib/de.state"							# Device state
 [ -e "/usr/local/lib/de.state" ] && . "/usr/local/lib/de.state"
 

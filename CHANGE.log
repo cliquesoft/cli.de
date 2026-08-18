@@ -11,3 +11,10 @@
 - Implemented the LAN,WAN,User,List,On field values on Desktop
 - Updated the 'Name' field value on Desktop
 - Renamed connections_load() to connections_status()
+
+2026/08/18
+- Added 'wlp' to the wireless prefixes in de.connections
+- Renamed device_status() to state_status()
+- Updated the Connection>Status code in connections.sh
+- Started the 'Announcements' screen under Info
+

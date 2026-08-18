@@ -22,11 +22,6 @@
 
 # DEFAULT VARIABLE DEFINITIONS
 
-#CONNECTIONS_CELL=' rmnet wman'									# NOTE: add all mainstream prefixes used by Linux distros for cellular network connections
-#CONNECTIONS_VPNS=' tun'										#   same for vpn's
-#CONNECTIONS_WIFI=' wlan'									#   same for wireless
-#CONNECTIONS_WIRE=' eno eth usb'									#   same for wired
-
 
 # -------------------- DO **NOT** EDIT BELOW THIS LINE --------------------
 
@@ -49,83 +44,12 @@
 # DEFINE BUILT-IN FUNCTIONS FOR INTERNAL USE
 
 
-# Usage syntax: connections_load
-# Overview:	loads active/enable/disable information for bluetooth, cellular, vpn, and wifi/wired connections
+# Usage syntax: Info_Announcements
+# Overview:	loads any available Cliquesoft announcements
 # Parameters:
-connections_load() {
-	local NIC
-
-	local ACTIVE
-	local DOMAIN
-	local ENABLE
-	local BLUE
-	local LOOP
-	local NICS
-	local TYPE
-	local CELL=$CONNECTIONS_CELL
-	local VPNS=$CONNECTIONS_VPNS
-	local WIFI=$CONNECTIONS_WIFI
-	local WIRE=$CONNECTIONS_WIRE
-
-	# http://stackoverflow.com/questions/3216458/on-linux-how-can-i-programmatically-determine-if-a-nic-interface-is-enabled-and
-	# http://www.cyberciti.biz/faq/linux-list-network-cards-command/
-	# www.computerhope.com/unix/uifconfi.htm
-	# http://askubuntu.com/questions/144655/how-to-check-bluetooth-status-via-terminal
-
-	ACTIVE='0 0 0 0'							# set a default value of 'not active' (e.g. has no IP address)				value = "cell vpn wifi wired"
-	ENABLE='0 0 0 0'							# set a default value of 'turned off' (just one connection = enabled)			value = "cell vpn wifi wired"
-
-	BLUE=$(hcitool dev | grep -ve ^'Devices:')
-	LOOP=$(ifconfig | grep ^'lo ')
-	NICS=$(ifconfig | grep '^[a-z]\|inet addr:\|inet6 addr:' | sed 's/ *Link.*//;s/^ *//;s/  / /g' | tr '\n' '|' | sed 's/|inet addr/ Addr/g' | tr '|' '\n')	# store only the enabled adapters
-										# NOTE: do NOT do 'ifconfig -a' since it shows ALL adapters (configured or not)		format: ADAPTER Addr:... Bcast:... Mask:...
-	DOMAIN=$(cat /etc/resolv.conf 2>/dev/null | grep search | sed 's/.* //')  # store only the domain name
-	[ ! "$DOMAIN" ] && DOMAIN='local'					# if no network connection is active and there isn't a domain to search, then provide a default value
-
-	RETURN="DEVICE|$(hostname)|${DOMAIN}"
-
-	IFS='
-'
-	for NIC in $NICS; do							# gather the IP address info per NIC to see if that adapter category is (en|dis)abled
-		TYPE='unknown'							#   (re)set the value
-		TEMP=$(echo "${NIC%% *}" | sed 's/[0-9]*$//')			#   isolate just the name prefix (e.g. eth0 > eth)
-
-		[ "$TEMP" = 'lo' ] && continue					#   if we've encountered the loopback, then skip processing until the end
-
-		echo "$CELL" | grep -q " $TEMP" && {
-			TYPE='cellular'
-			ENABLE="1 ${ENABLE#* }"
-			echo "$NICS" | grep -q " Addr:" && ACTIVE="1 ${ACTIVE#* }"
-		}
-		echo "$VPNS" | grep -q " $TEMP" && {
-			TYPE='vpn'
-			ENABLE="${ENABLE##* } 1 $(echo $ENABLE | sed 's/^. . //')"
-			echo "$NICS" | grep -q " Addr:" && ACTIVE="${ACTIVE##* } 1 $(echo $ENABLE | sed 's/^. . //')"
-		}
-		echo "$WIFI" | grep -q " $TEMP" && {
-			TYPE='wireless'
-			ENABLE="$(echo $ENABLE | sed 's/ . .$//') 1 ${ENABLE##* }"
-			echo "$NICS" | grep -q " Addr:" && ACTIVE="$(echo $ENABLE | sed 's/ . .$//') 1 ${ACTIVE##* }"
-		}
-		echo "$WIRE" | grep -q " $TEMP" && {
-			TYPE='ethernet'
-			ENABLE="${ENABLE% *} 1"
-			echo "$NICS" | grep -q " Addr:" && ACTIVE="${ACTIVE% *} 1"
-		}
-
-		TEMP="${NIC#*:}"						# isolate the adapter IP address
-		TEMP="${TEMP%% *}"
-
-		RETURN="${RETURN}\nADAPTER|${TYPE}|${NIC%% *}|${TEMP}"
-	done
-
-	# Format: CATEGORY|$TYPE|$ENABLED|$ACTIVE
-	[ "$BLUE" ] && RETURN="${RETURN}\nCATEGORY|bluetooth|1|1" || RETURN="${RETURN}\nCATEGORY|bluetooth|0|0"	# NOTE: if bluetooth is enabled and has a device, then it is active also!
-	[ "$LOOP" ] && RETURN="${RETURN}\nCATEGORY|loopback|1|1" || RETURN="${RETURN}\nCATEGORY|loopback|0|0"	# NOTE: if 'lo' shows up in 'ifconfig', then it is active also!
-	RETURN="${RETURN}\nCATEGORY|cellular|${ENABLE%% *}|${ACTIVE%% *}"
-	RETURN="${RETURN}\nCATEGORY|vpn|$(echo $ENABLE | cut -d ' ' -f 2)|$(echo $ACTIVE | cut -d ' ' -f 2)"
-	RETURN="${RETURN}\nCATEGORY|wireless|$(echo $ENABLE | cut -d ' ' -f 3)|$(echo $ACTIVE | cut -d ' ' -f 3)"
-	RETURN="${RETURN}\nCATEGORY|ethernet|${ENABLE##* }|${ACTIVE##* }"
+Info_Announcements() {
+	RETURN=$(curl -k 'https://www.cliquesoft.org/alerts.xml' 2>/dev/null | grep ^'<alert ')
+	return 0
 }
 
 

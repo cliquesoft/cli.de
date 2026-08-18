@@ -2,7 +2,7 @@
 # de.connections	The functions for device connections
 #
 # Created	2026/13/08 by Dave Henderson (support@cliquesoft.org)
-# Updated	2026/14/08 by Dave Henderson (support@cliquesoft.org)
+# Updated	2026/15/08 by Dave Henderson (support@cliquesoft.org)
 #
 # Requirements:
 #	[
@@ -24,7 +24,7 @@
 
 CONNECTIONS_CELL=' rmnet wman'									# NOTE: add all mainstream prefixes used by Linux distros for cellular network connections
 CONNECTIONS_VPNS=' tun'										#   same for vpn's
-CONNECTIONS_WIFI=' wlan'									#   same for wireless
+CONNECTIONS_WIFI=' wlan wlp'									#   same for wireless
 CONNECTIONS_WIRE=' eno eth usb'									#   same for wired
 
 
@@ -52,7 +52,7 @@ CONNECTIONS_WIRE=' eno eth usb'									#   same for wired
 # Usage syntax: connections_status
 # Overview:	checks active/enable/disable status for bluetooth, cellular, vpn, and wifi/wired connections
 # Parameters:
-connections_status() {
+Connections_Status() {
 	local NIC
 
 	local ACTIVE
