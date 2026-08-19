@@ -1,20 +1,27 @@
 2026/08/13
+- Created connections_load() in the cli.de-connections lib
 - Implemented the 'Name' field value on Desktop
 - Implemented the connections symbols in the footer
 - Implemented the date in the footer
 
 2026/08/14
 - Added cellular and loopback entries to connections_load()
-- Added the '-z' parameter
+- Added the '-Z' parameter
 - Moved bin/cli.de-connections to lib/de.connections
 - Moved code into showFooter() and implemented throughout
+- Created device_status() in the de-state lib
 - Implemented the LAN,WAN,User,List,On field values on Desktop
 - Updated the 'Name' field value on Desktop
-- Renamed connections_load() to connections_status()
+- Renamed connections_load() to Connections_Status()
 
 2026/08/18
 - Added 'wlp' to the wireless prefixes in de.connections
-- Renamed device_status() to state_status()
-- Updated the Connection>Status code in connections.sh
+- Renamed device_status() to State_Status()
+- Added Info_Announcements() in the de.info lib
 - Started the 'Announcements' screen under Info
+
+2026/08/19
+- Added Info_Alerts() in the de.info lib
+- Completed the 'Announcements' screen under Info
+- Implemented the 'Alerts' screen under Info
 

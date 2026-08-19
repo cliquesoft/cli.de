@@ -49,10 +49,10 @@
 # DEFINE BUILT-IN FUNCTIONS FOR INTERNAL USE
 
 
-# Usage syntax: state_status
+# Usage syntax: State_Status
 # Overview:	loads various information relating to the device
 # Parameters:
-state_status() {
+State_Status() {
 	local BAT
 	local SCR
 	local VOL

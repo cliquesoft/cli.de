@@ -6,16 +6,7 @@
 #
 # Requirements:
 #	[
-#	cat		busybox/coreutils
-#	clear		?
 #	curl		curl
-#	dos2unix	busybox/?
-#	echo		busybox/coreutils
-#	grep		busybox/grep
-#	ifconfig	busybox/net-tools
-#	printf		busybox/?
-#	sed		busybox/sed
-#	tr		busybox/coreutils
 
 
 
@@ -49,6 +40,33 @@
 # Parameters:
 Info_Announcements() {
 	RETURN=$(curl -k 'https://www.cliquesoft.org/alerts.xml' 2>/dev/null | grep ^'<alert ')
+	return 0
+}
+
+
+# Usage syntax: Info_Alerts
+# Overview:	loads any available third party alerts
+# Parameters:
+Info_Alerts() {
+	RETURN=									# erase any existing value
+
+	[ -e /var/log/alerts ] && {
+		while IFS='	' read DATETIME SOFTWARE PROBLEM TAG DESC; do
+			( [ "${DATETIME:0:1}" = '#' ] || [ "$DATETIME" = '' ] ) && continue
+
+			RETURN="${RETURN}SYSTEM|${DATETIME}|${SOFTWARE}|${PROBLEM}|${TAG}|${DESC}
+"
+		done < /var/log/alerts
+	}
+
+	[ -e ${HOME}/.var/log/alerts ] && {
+		while IFS='	' read DATETIME SOFTWARE PROBLEM TAG DESC; do
+			( [ "${DATETIME:0:1}" = '#' ] || [ "$DATETIME" = '' ] ) && continue
+
+			RETURN="${RETURN}USER|${DATETIME}|${SOFTWARE}|${PROBLEM}|${TAG}|${DESC}
+"
+		done < ${HOME}/.var/log/alerts
+	}
 	return 0
 }
 

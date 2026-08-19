@@ -393,8 +393,6 @@ Info() {
 				checkInternet
 				echo -n "Obtaining any available announcements... "
 				Info_Announcements
-#echo $RETURN
-#read
 
 				clear
 
@@ -403,31 +401,51 @@ Info() {
 				echo
 				printf "${PURPLE}${U} %-79s${NORMAL}\n" "Announcements"
 				for TEMP in $RETURN; do
-					TEMP=$(echo "$TEMP" | sed 's/.*tag="/${CYAN}[${TEAL}/;s/">/${CYAN}] /;s|</alert>$||')
-					echo -e $TEMP
+					# NOTE: we placed '\\' in front of variables so the color codes have a leading '\' character
+					if ( echo "$TEMP" | grep -q 'tag="low"' ); then
+						# EXPLAINED: stores the entire line in the hold buffer; removes "<alert ...>" from the processing buffer; prints the processing buffer; copies the hold buffer to processing buffer; add preceeding space; prints the processing buffer
+						# SEE: https://stackoverflow.com/questions/12833714/the-concept-of-hold-space-and-pattern-space-in-sed
+						echo -en "  ${CYAN}[ ${YELLOW}Warning ${CYAN}]"
+						TEMP=$(echo "$TEMP" | sed "s|.*link='||;s|</alert>$||" | sed -n "h;s|^.*'>| |;p;g;s|^http|               http|;s|'>.*||;p")
+						printf "${BLUE}%-63s\n" "$TEMP"
+					elif ( echo "$TEMP" | grep -q 'tag="high"' ); then
+						echo -en "  ${CYAN}[  ${RED}Alert!  ${CYAN}]"
+						TEMP=$(echo "$TEMP" | sed "s|.*link='||;s|</alert>$||" | sed -n "h;s|^.*'>| |;p;g;s|^http|               http|;s|'>.*||;p")
+						printf "${BLUE}%-63s\n" "$TEMP"
+					else
+						if ( echo "$TEMP" | grep -q ' link=' ); then
+							echo -en $( echo "$TEMP" | sed "s|.*tag=\"|  \\${CYAN}\[\\${TEAL}|;s|\".*$|\\${CYAN}\]|")
+							TEMP=$(echo "$TEMP" | sed "s|.*link='||;s|</alert>$||" | sed -n "h;s|^.*'>| |;p;g;s|^http|               http|;s|'>.*||;p")
+							printf "${BLUE}%-63s\n" "$TEMP"
+						else
+							TEMP=$(echo "$TEMP" | sed "s|.*tag=\"|\\${CYAN}\[\\${TEAL}|;s|\">|\\${CYAN}\] |;s|</alert>$||")
+							printf "  ${TEMP%% *} ${BLUE}%-63s\n" "${TEMP##*] }"
+						fi
+					fi
 				done
-#				printf "  ${CYAN}[${TEAL}1${CYAN}] ${BLUE}%-72s\n" "There's a new feature added to XiniX!"
-#				printf "  ${CYAN}[${TEAL}2${CYAN}] ${BLUE}%-72s\n" "Big changes coming to dittodata in 2026"
-#				printf "  ${CYAN}[${TEAL}3${CYAN}] ${BLUE}%-72s\n" "Cliquesoft has just released a new project"
 				echo
-				echo
-#				echo -en "  ${BLUE}Which annoucement would you like to read? "
 				echo -en "  ${BLUE}Press any key to continue... "
 				read						# NOTE: can't add the '-n 1' since the announcements could be in the double digits
-				# this will then go to an InfoRead screen to read the item
+# LEFT OFF - 'prompt for more listing if it exceeds 25 lines or Q to quit;
+# 		this will then go to an InfoRead screen to read the item
 				;;
 
-			'a') clear
+			'a')	clear
+
+				Info_Alerts
+
 				echo
 				printf " ${GREY}Info ${BLUE}> ${GREY}Device Alerts %-46s  ${CYAN}[${TEAL}<${CYAN}] ${BLUE}%-6s${NORMAL}\n" "" "Back"
 				echo
 				printf "${PURPLE}${U} %-79s${NORMAL}\n" "Alerts"
-				printf "  ${CYAN}[${TEAL}1${CYAN}] ${BLUE}%-72s\n" "The 'Data' partition is approaching its limits [78GB free]"
+				for TEMP in $RETURN; do
+					echo -e "  ${TEAL}$(echo "$TEMP" | cut -d '|' -f 2 )  ${CYAN}${TEMP%%|*}  ${TEAL}$(echo "$TEMP" | cut -d '|' -f 3 )"
+					printf "  ${BLUE}%-52s %10s${CYAN} [${TEAL}%10s${CYAN}]\n" "${TEMP##*|}" "$(echo "$TEMP" | cut -d '|' -f 4 )" "$(echo "$TEMP" | cut -d '|' -f 5 )"
+				done
 				echo
-				echo
-				echo -en "  ${BLUE}Which alert would you like to read? "
-				read -n 1
-				# this will then go to an InfoRead screen to read the item
+				echo -en "  ${BLUE}Press any key to continue... "
+				read
+# LEFT OFF - 'prompt for more listing if it exceeds 25 lines or Q to quit;
 				;;
 
 			'u') InfoUpdates

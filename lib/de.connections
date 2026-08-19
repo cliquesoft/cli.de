@@ -5,15 +5,13 @@
 # Updated	2026/15/08 by Dave Henderson (support@cliquesoft.org)
 #
 # Requirements:
-#	[
+#	[		busybox/coreutils
 #	cat		busybox/coreutils
-#	clear		?
-#	curl		curl
-#	dos2unix	busybox/?
+#	cut		busybox/coreutils
 #	echo		busybox/coreutils
 #	grep		busybox/grep
+#	hcitool		?
 #	ifconfig	busybox/net-tools
-#	printf		busybox/?
 #	sed		busybox/sed
 #	tr		busybox/coreutils
 
