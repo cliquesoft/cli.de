@@ -316,19 +316,18 @@ Desktop() {
 	clear
 
 	echo -n "Obtaining this devices WAN IP address... "
-	TEMP=$(curl -f -s 'http://ip.digital-pipe.com')
+# LEFT OFF - temporarily disabling this for speed during debug
+#	TEMP=$(curl -f -s 'http://ip.digital-pipe.com')
+TEMP='restore me'
 
 	clear
 
-#	echo
-#	echo -e " ${GREY}${UL}Desktop${NORMAL}"
 	echo
 	printf "${PURPLE}${U} %-20s${NORMAL}    ${PURPLE}${U} %-54s${NORMAL}\n" "Navigation" "Information"
 	printf "  ${CYAN}[${TEAL}D${CYAN}]${BLUE} %-18s   ${BLUE}Name ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Device" "$(hostname).$(cat /etc/resolv.conf 2>/dev/null | grep search | sed 's/.* //')"
 	printf "  ${CYAN}[${TEAL}L${CYAN}]${BLUE} %-18s   ${BLUE}LAN  ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Local" "$(ifconfig | grep 'inet addr:' | grep -v '127.0.0.1' | sed 's/ *.*addr://;s/ .*//' | tr '\n' ',' | sed 's/,$//;s/,/, /g')"
 	printf "  ${CYAN}[${TEAL}N${CYAN}]${BLUE} %-18s   ${BLUE}WAN  ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Network" "${TEMP}"
 	echo
-#	printf "  ${CYAN}[${TEAL}H${CYAN}]${DARKGREY} %-18s   ${BLUE}User ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Desktop" "${USER} ($(cat /etc/passwd | grep ^siege: | cut -d ':' -f 5 | sed 's/|.*//'))"			# (H)ome
 	printf "  ${DARKGREY}>>> ${UL}%-18s${NORMAL}   ${BLUE}User ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Desktop" "${USER} ($(cat /etc/passwd | grep ^siege: | cut -d ':' -f 5 | sed 's/|.*//'))"			# (H)ome
 	printf "  ${CYAN}[${TEAL}S${CYAN}]${BLUE} %-18s   ${BLUE}Last ${CYAN}[ ${TEAL}%-42s${CYAN} ]\n" "Social" ""						# left off - "Email @ 1:34p"
 	echo
@@ -360,8 +359,6 @@ Info() {
 	while ( ! echo "${MENU}" | grep -q '[A-Z]' ); do	# as long as no capital letter was pressed (since that should return to the bottom 'while' loop)
 		clear
 
-#		echo
-#		echo -e " ${GREY}Info${NORMAL}"
 		echo
 		printf "${PURPLE}${U} %-20s${NORMAL}    ${PURPLE}${U} %-54s${NORMAL}\n" "Navigation" "Actions"
 		printf "  ${CYAN}[${TEAL}D${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}c${CYAN}] ${BLUE}%-49s\n" "Device" "Cliquesoft Announcements"
@@ -372,7 +369,6 @@ Info() {
 		printf "  ${CYAN}[${TEAL}S${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}s${CYAN}] ${BLUE}%-49s\n" "Social" "Software"
 		printf "                           ${CYAN}[${TEAL}h${CYAN}] ${BLUE}%-49s\n" "Hardware"
 		printf "  ${CYAN}[${TEAL}C${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}l${CYAN}] ${BLUE}%-49s\n" "Connections" "Health"
-#		printf "  ${CYAN}[${TEAL}I${CYAN}]${DARKGREY} %-18s\n" "Info"
 		printf "  ${DARKGREY}>>> ${UL}%-18s${NORMAL}\n" "Info"
 		printf "  ${CYAN}[${TEAL}E${CYAN}]${BLUE} %-18s\n" "Epoch"
 		printf "  ${CYAN}[${TEAL}V${CYAN}]${BLUE} %-18s\n" "Levels"
@@ -628,8 +624,6 @@ State() {
 		clear
 
 		echo
-		echo -e " ${GREY}State${NORMAL}"
-		echo
 		printf "${PURPLE}${U} %-20s${NORMAL}    ${PURPLE}${U} %-54s${NORMAL}\n" "Navigation" "Actions"
 		printf "  ${CYAN}[${TEAL}D${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}l${CYAN}] ${BLUE}%-49s\n" "Device" "Lock"
 		printf "  ${CYAN}[${TEAL}L${CYAN}]${BLUE} %-18s   ${CYAN}[${TEAL}o${CYAN}] ${BLUE}%-49s\n" "Local" "Logout"
@@ -644,7 +638,8 @@ State() {
 		printf "  ${CYAN}[${TEAL}V${CYAN}]${BLUE} %-18s\n" "Levels"
 		printf "  ${CYAN}[${TEAL}W${CYAN}]${BLUE} %-18s\n" "Widgets"
 		echo
-		printf "  ${CYAN}[${TEAL}P${CYAN}]${DARKGREY} %-18s\n" "State"
+#		printf "  ${CYAN}[${TEAL}P${CYAN}]${DARKGREY} %-18s\n" "State"
+		printf "  ${DARKGREY}>>> ${UL}%-18s${NORMAL}\n" "State"
 		echo
 		echo
 		showFooter
@@ -656,8 +651,8 @@ State() {
 				echo
 				echo -e " ${GREY}State ${BLUE}> ${GREY}Lock"
 				echo
-				printf "${PURPLE}${U} %-79s${NORMAL}\n" "Authenticate for Re-entry"
-				echo -en "  ${BLUE}Username: ${GREY}"
+				printf "${PURPLE}${U} %-79s${NORMAL}\n" "Authenticate to unlock device"
+				echo -en "  ${BLUE}Username: ${GREY}${USER}"
 				read UN
 				echo -en "  ${BLUE}Password: "
 				read -s PW

@@ -5,7 +5,7 @@
 # Updated	2026/14/08 by Dave Henderson (support@cliquesoft.org)
 #
 # Requirements:
-#	[
+#	[		busybox/coreutils
 #	cat		busybox/coreutils
 #	clear		?
 #	curl		curl
@@ -52,7 +52,7 @@
 # Usage syntax: State_Status
 # Overview:	loads various information relating to the device
 # Parameters:
-State_Status() {
+function State_Status {
 	local BAT
 	local SCR
 	local VOL

@@ -50,7 +50,7 @@ CONNECTIONS_WIRE=' eno eth usb'									#   same for wired
 # Usage syntax: connections_status
 # Overview:	checks active/enable/disable status for bluetooth, cellular, vpn, and wifi/wired connections
 # Parameters:
-Connections_Status() {
+function Connections_Status {
 	local NIC
 
 	local ACTIVE

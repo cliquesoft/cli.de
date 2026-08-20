@@ -5,7 +5,7 @@
 # Updated	2026/14/08 by Dave Henderson (support@cliquesoft.org)
 #
 # Requirements:
-#	[
+#	[		busybox/coreutils
 #	curl		curl
 
 
@@ -38,7 +38,7 @@
 # Usage syntax: Info_Announcements
 # Overview:	loads any available Cliquesoft announcements
 # Parameters:
-Info_Announcements() {
+function Info_Announcements {
 	RETURN=$(curl -k 'https://www.cliquesoft.org/alerts.xml' 2>/dev/null | grep ^'<alert ')
 	return 0
 }
@@ -47,7 +47,7 @@ Info_Announcements() {
 # Usage syntax: Info_Alerts
 # Overview:	loads any available third party alerts
 # Parameters:
-Info_Alerts() {
+function Info_Alerts {
 	RETURN=									# erase any existing value
 
 	[ -e /var/log/alerts ] && {

@@ -1,0 +1,98 @@
+#!/bin/sh
+# de.state	The functions for device user accounts
+#
+# Created	2026/20/08 by Dave Henderson (support@cliquesoft.org)
+# Updated	2026/20/08 by Dave Henderson (support@cliquesoft.org)
+#
+# Requirements:
+#	[		busybox/coreutils
+#	cat		busybox/coreutils
+#	cut		busybox/coreutils
+#	echo		busybox/coreutils
+#	grep		busybox/grep
+#	sed		busybox/sed
+#	tr		busybox/coreutils
+
+
+
+
+# DEFAULT VARIABLE DEFINITIONS
+
+
+# -------------------- DO **NOT** EDIT BELOW THIS LINE --------------------
+
+
+# [system]
+
+
+
+
+# -------------------------------------------------------------------------
+
+
+
+
+# DEFINE BUILT-IN FUNCTIONS FOR EXPORT
+
+
+
+
+# DEFINE BUILT-IN FUNCTIONS FOR INTERNAL USE
+
+
+# Usage syntax: Account_Authenticate USERNAME PASSWORD [DATABASE]
+# Overview:	Provides a user account authentication mechanism using the credentials in the /etc/shadow file
+# Parameters:
+#		sUsername	[string] the username as stored in the /etc/passwd file
+#		sPassword	[string] the corresponding password as stored in the sDatabase file
+#		sDatabase	[string] [optional] the database file to use (defaults to [/etc/]'shadow')
+# NOTES:
+#		- this authentication method requires root priviledges to check the secured 'shadow' file
+# $RETURN values:
+#		0 = success
+#		1 = failure: password mismatch
+#		2 = failure: user account not found
+#		3 = failure: password database not found
+function Account_Authenticate {
+	local ENCODED
+	local DATABASE
+	local METHOD
+	local SALT
+	local STORED
+
+	[ ! "$3" ] && DATABASE='shadow'
+	[ "$3" ] && [ ! -e "/etc/${DATABASE}" ] && {
+		RETURN=3				# database not found
+		return 1
+	}
+
+	STORED="$(cat /etc/${DATABASE} 2>/dev/null | grep "$1" | cut -d ':' -f 2)"
+	if [ "$STORED" = '' ]; then			# if a non-existing user account was provided, respond accordingly
+		RETURN=2				# the user account can't be found in the database
+		return 1
+	fi
+
+	METHOD=$(echo "$STORED" | cut -d '$' -f 2)
+	SALT=$(echo "$STORED" | cut -d '$' -f 3)
+	STORED=$(echo "$STORED" | cut -d '$' -f 4)
+
+	case "${METHOD}" in				# converts the value of the encryption method used in /etc/shadow with the corresponding value 'mkpasswd' uses
+		"1")  METHOD='MD5' ;;
+		"2a") METHOD='Blowfish' ;;
+		"5")  METHOD='SHA-256' ;;
+		"6")  METHOD='SHA-512' ;;
+	esac
+
+	# produces an encrypted password to compare against the existing value in /etc/shadow - if the two match, the user entered the correct password for the user, failure otherwise
+	ENCODED=$(echo "$2" |mkpasswd --method=${METHOD} --salt=${SALT} --password-fd=0)
+
+	if [ "$STORED" = "$ENCODED" ]; then
+		RETURN=0				# success!
+		return 0
+	else
+		RETURN=1				# password mismatch
+		return 1
+	fi
+}
+
+
