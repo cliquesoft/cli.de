@@ -29,3 +29,7 @@
 - Created Account_Authenticate() in the de.account lib
 - Started creating bin/maestro to handle de.state calls
 
+2026/08/21
+- Renamed maestro to bonnie
+- Finished building bonnie
+

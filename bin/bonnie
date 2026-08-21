@@ -1,0 +1,245 @@
+#!/bin/sh
+#
+# bonnie	(b)asic (o)perational (n)imble (n)on-(i)nteractive (e)xecutioner
+#
+#		The inotifywait binary is used with root permission to process
+#		certain system functions to minimize the exploitable codebase vs
+#		a root instance of 'paged', reducing this by 75% ('paged' file
+#		size vs inotifywait binary)!
+#
+# Created	2025/10/14 by Dave Henderson (support@cliquesoft.org)
+# Updated	2026/21/08 by Dave Henderson (support@cliquesoft.org)
+#
+# Unless a valid Cliquesoft Private License (CPLv1) has been purchased for your
+# device, this software is licensed under the Cliquesoft Public License (CPLv2)
+# as found on the Cliquesoft website at www.cliquesoft.org.
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT
+# ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+# FOR A PARTICULAR PURPOSE. See the appropriate Cliquesoft License for details.
+
+
+
+
+# DEFINE VARIABLES
+
+ACC_ACT='staff'					# account used for ownership access
+DIR_COM='/tmp/bonnie'
+DIR_REQ='request'
+DIR_RES='response'
+DIR_LOG='/var/log/bonnie.log'
+DATABASE="${DIR_COM}/SIDs.db"
+
+
+
+
+# PROCESS PARAMETERS
+
+if [ ! "$1" ] || [ "$1" = '--help' ]; then
+	echo
+	echo "  Usage: ${0##*/} FILENAME"
+	echo
+	echo "  The only parameter required to pass is the filename to process. Its contents"
+	echo "  will contain the action and any necessary information to process the request"
+	echo "  that is being made, with its values being pipe separated. Additionally, this"
+	echo "  script only checks for these files in \"${DIR_COM}/${DIR_REQ}\"."
+	echo
+	echo "  NOTE:"
+	echo "  The name of the file passed is irrelevant, and is actually encouraged to use"
+	echo "  a randomized string value for security.  The issuing binary/script will find"
+	echo "  the request result using the same filename in \"${DIR_COM}/${DIR_RES}\"."
+	echo
+	echo '  ACTIONS:'
+	echo "	login      issues an account SID"
+	echo "	             input : username|password|login"
+	echo "	             output: SID (success), 0 (failure), >0 (timeout failure)"
+	echo "	restart    restarts the device"
+	echo "	             input : username|SID|shutdown"
+	echo "	shutdown   shuts down the device"
+	echo "	             input : username|SID|shutdown"
+	echo "	start      starts an application as the user"
+	echo "	             input : username|SID|start|application"
+	echo "	validate   validates account credentials"
+	echo "	             input : username|{password|SID}|validate"
+	echo "	             output: 1 (success), 0 (failure)"
+	echo "	lock       disables window manager"
+	echo "	             input : username|SID|lock"
+	echo "	unlock     enables window manager"
+	echo "	             input : username|SID|unlock"
+# LEFT OFF - add in 'mount'?
+	echo
+	echo "	--help     this screen"
+	echo "	--start    starts the inotifywait daemon"
+	echo
+	echo
+	echo '  NOTES:'
+	echo "	The 'login' ACTION tracks submissions to prevent brute force attacks."
+#	echo "	The 'login' ACTION can write the SID to a specified database, or the"
+#	echo "	     \"${DIR_COM}/sids.db\" otherwise."
+	echo "	The 'validate' ACTION also tracks submissions to prevent attacks."
+	echo "	The calling binary/script needs to cleanup the file in DIR_RES."
+	echo
+	exit 0
+
+elif [ "$1" = '--start' ]; then
+	# binary check
+	if ( which inotifywait >/dev/null ); then
+		echo
+		echo "ERROR: the 'inotifywait' binary is not installed."
+		echo
+		exit 1
+	fi
+
+	# path check
+	if ( echo "$0" | grep -E '^./|^~/' ) && ( which bonnie >/dev/null ); then
+		echo
+		echo "ERROR: the 'bonnie' script needs an absolute path when being called."
+		echo
+		exit 1
+	fi
+
+	# directory check
+	if [ ! -d "${DIR_COM}" ]; then
+		mkdir -p "${DIR_COM}" >/dev/null 2>&1 || { echo "ERROR: The communication directory (DIR_COM) does not exist and could not be created."; exit 1; }
+		chown root:root "${DIR_COM}" >/dev/null 2>&1 || { echo "ERROR: The communication directory (DIR_COM) ownership could not be adjusted."; exit 1; }
+		chmod 0660 "${DIR_COM}" >/dev/null 2>&1 || { echo "ERROR: The communication directory (DIR_COM) permissions could not be adjusted."; exit 1; }
+	fi
+	[ $(stat -c %u "${DIR_COM}") -gt 0 ] && { echo "ERROR: The communication directory (DIR_COM) ownership is not 'root:root'."; exit 1; }
+	[ $(stat -c %g "${DIR_COM}") -gt 0 ] && { echo "ERROR: The communication directory (DIR_COM) ownership is not 'root:root'."; exit 1; }
+	[ $(stat -c %a "${DIR_COM}") -ne 660 ] && { echo "ERROR: The communication directory (DIR_COM) permissions are not '0660'."; exit 1; }
+	touch "${DIR_COM}/writable" >/dev/null 2>&1 || { echo "ERROR: The communication directory (DIR_COM) is not writable."; exit 1; }
+	rm "${DIR_COM}/writable" >/dev/null 2>&1
+
+	if [ ! -d "${DIR_COM}/${DIR_REQ}" ]; then
+		mkdir -p "${DIR_COM}/${DIR_REQ}" >/dev/null 2>&1 || { echo "ERROR: The request directory (DIR_REQ) does not exist and could not be created."; exit 1; }
+		chown root:${ACC_ACT} "${DIR_COM}/${DIR_REQ}" >/dev/null 2>&1 || { echo "ERROR: The request directory (DIR_REQ) ownership could not be adjusted."; exit 1; }
+		chmod 0630 "${DIR_COM}/${DIR_REQ}" >/dev/null 2>&1 || { echo "ERROR: The request directory (DIR_REQ) permissions could not be adjusted."; exit 1; }
+		# NOTE: The permissions allow to read, create, delete *SPECIFIED* files in the directory, but can't list the contents of the directory itself.
+		#	Without being able to read the directory contents, individual files can't be accessed without knowing its specific name, nor can
+		#	'rm *' work - to prevent malicious activity
+	fi
+	[ $(stat -c %u "${DIR_COM}/${DIR_REQ}") -gt 0 ] && { echo "ERROR: The request directory (DIR_REQ) ownership is not 'root:root'."; exit 1; }
+	[ $(stat -c %g "${DIR_COM}/${DIR_REQ}") -gt 0 ] && { echo "ERROR: The request directory (DIR_REQ) ownership is not 'root:root'."; exit 1; }
+	[ $(stat -c %a "${DIR_COM}/${DIR_REQ}") -ne 630 ] && { echo "ERROR: The request directory (DIR_REQ) permissions are not '0630'."; exit 1; }
+	touch "${DIR_COM}/${DIR_REQ}/writable" >/dev/null 2>&1 || { echo "ERROR: The request directory (DIR_REQ) is not writable."; exit 1; }
+	rm "${DIR_COM}/${DIR_REQ}/writable" >/dev/null 2>&1
+
+	if [ ! -d "${DIR_COM}/${DIR_RES}" ]; then
+		mkdir -p "${DIR_COM}/${DIR_RES}" >/dev/null 2>&1 || { echo "ERROR: The results directory (DIR_RES) does not exist and could not be created."; exit 1; }
+		chown root:${ACC_ACT} "${DIR_COM}/${DIR_RES}" >/dev/null 2>&1 || { echo "ERROR: The results directory (DIR_RES) ownership could not be adjusted."; exit 1; }
+		chmod 0630 "${DIR_COM}/${DIR_RES}" >/dev/null 2>&1 || { echo "ERROR: The results directory (DIR_RES) permissions could not be adjusted."; exit 1; }
+		# NOTE: The permissions allow to read, create, delete *SPECIFIED* files in the directory, but can't list the contents of the directory itself.
+		#	Without being able to read the directory contents, individual files can't be accessed without knowing its specific name, nor can
+		#	'rm *' work - to prevent malicious activity
+	fi
+	[ $(stat -c %u "${DIR_COM}/${DIR_RES}") -gt 0 ] && { echo "ERROR: The results directory (DIR_RES) ownership is not 'root:root'."; exit 1; }
+	[ $(stat -c %g "${DIR_COM}/${DIR_RES}") -gt 0 ] && { echo "ERROR: The results directory (DIR_RES) ownership is not 'root:root'."; exit 1; }
+	[ $(stat -c %a "${DIR_COM}/${DIR_RES}") -ne 630 ] && { echo "ERROR: The results directory (DIR_RES) permissions are not '0630'."; exit 1; }
+	touch "${DIR_COM}/${DIR_RES}/writable" >/dev/null 2>&1 || { echo "ERROR: The results directory (DIR_RES) is not writable."; exit 1; }
+	rm "${DIR_COM}/${DIR_RES}/writable" >/dev/null 2>&1
+
+	# database check
+	if [ ! -d "${DIR_COM}/SIDs.db" ]; then
+		mkdir -p "${DIR_COM}/${DIR_RES}" >/dev/null 2>&1 || { echo "ERROR: The results directory (DIR_RES) does not exist and could not be created."; exit 1; }
+		chown root:${ACC_ACT} "${DIR_COM}/${DIR_RES}" >/dev/null 2>&1 || { echo "ERROR: The results directory (DIR_RES) ownership could not be adjusted."; exit 1; }
+		chmod 0630 "${DIR_COM}/${DIR_RES}" >/dev/null 2>&1 || { echo "ERROR: The results directory (DIR_RES) permissions could not be adjusted."; exit 1; }
+		# NOTE: The permissions allow to read, create, delete *SPECIFIED* files in the directory, but can't list the contents of the directory itself.
+		#	Without being able to read the directory contents, individual files can't be accessed without knowing its specific name, nor can
+		#	'rm *' work - to prevent malicious activity
+	fi
+
+	# priledge check
+	EUID=$(id -u)								# if EUID is not already set, then obtain its value
+	if [ $EUID -gt 0 ]; then
+		echo "ERROR: This script requires elevated priledges, try with sudo or root."
+		exit 1
+	fi
+
+	# execute inotifywait
+	date +'%Y-%m-%d  %H:%M:%S' >>"$DIR_LOG"
+	exec inotifywait -m -e create --format "%f" "${DIR_COM}/${DIR_REQ}" >>"$DIR_LOG" 2>&1 | while read FILE; do "$0" "$FILE"; done
+
+else
+	echo
+	echo "ERROR: the script was called without a valid parameter."
+	echo
+	exit 1
+fi
+
+
+
+
+# PARSE THE REQUEST
+
+U=$(cut -d '|' -f 1 "${DIR_COM}/${DIR_REQ}/${1}")				# username
+C=$(cut -d '|' -f 2 "${DIR_COM}/${DIR_REQ}/${1}")				# credential (password|sid)
+A=$(cut -d '|' -f 3 "${DIR_COM}/${DIR_REQ}/${1}")				# action
+
+
+
+
+# PROCESS THE REQUEST
+
+# we first have to validate the credentials for ALL actions
+if [ "$(echo "$C" | wc -m)" -eq 16 ] && ( echo "$C" | grep -qE ^'[0-9]{8}-[a-zA-Z0-9]{6}'$ ); then		# if the user has passed a SID, then...
+	LIST=$(cat "${DATABASE}" | grep ^"${U}|")				#   isolate the users SIDs (more than one indicating multiple simultaneous logins)
+	for SID in $LIST; do
+		( echo "$SID" | grep -q "|${C}"$ ) && echo 'we found it!'
+	done
+
+else										# otherwise a password has been passed, so...
+fi
+
+
+case "$A" in
+	'validate')
+		;;
+
+	'lock')
+		;;
+	'unlock')
+		;;
+	'login') echo 'login' >>/tmp/maestro.dbug
+		SID=$(date +'%d%H%M%S' | tr '\n' '-'; mktemp -u XXXXXX)		# create a mostly random 15 character string
+		# LINE = username|epoch of sid creation - seconds since 1970 (date +'%s')|sid
+		;;
+	'restart')
+		
+#		reboot
+		;;
+	'shutdown')
+#		poweroff
+		;;
+	'start')
+		;;
+	*)	date +'%Y-%m-%d  %H:%M:%S' >>"$DIR_LOG"
+		echo "ERROR: the requested action (${A}) is not valid." >>"$DIR_LOG"
+		echo '' >>"$DIR_LOG"
+		exit 1
+		;;
+esac
+
+
+
+
+# CLEAN UP
+
+rm -f "${DIR_COM}/${DIR_REQ}/${1}"						# delete the request file now that it's been processed
+
+
+
+
+
+#		- to start an instance of a users profile, submit credentials with file as "action" name (e.g. /tmp/maestro/login) in format:
+#			username|password (mkpasswd will be used to validate)
+#		- an "action" can be any of the following:
+#			login		starts web.de and window manager -running as username-
+#			shutdown	self explaintory
+#			restart		self explaintory
+#			validate	returns true/false if passed credentials are valid (keeps track of submissions too to prevent bruce force attack)
+#			lock		disables window manager (maybe let this be a user function since his account can do it for itself)
+#			unlock		enables window manager (maybe let this be a user function since his account can do it for itself; -BUT- maybe leave it in for an over-ride by admin account?)
+#			mount		?
+
+
+
