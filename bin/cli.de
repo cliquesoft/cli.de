@@ -647,13 +647,12 @@ State() {
 		read -n 1 MENU
 
 		case "$MENU" in
-			'l') clear
+			'l')	clear
 				echo
 				echo -e " ${GREY}State ${BLUE}> ${GREY}Lock"
 				echo
 				printf "${PURPLE}${U} %-79s${NORMAL}\n" "Authenticate to unlock device"
 				echo -en "  ${BLUE}Username: ${GREY}${USER}"
-				read UN
 				echo -en "  ${BLUE}Password: "
 				read -s PW
 				# this will need to authenticate the information and return the user back to the Desktop
@@ -698,9 +697,10 @@ State() {
 [ -e "/usr/local/lib/de.info" ] && . "/usr/local/lib/de.info"
 [ -e "/lib/de.state" ] && . "/lib/de.state"							# Device state
 [ -e "/usr/local/lib/de.state" ] && . "/usr/local/lib/de.state"
+# LEFT OFF - add in XSB locations
 
 
-
+# LEFT OFF - trap ctrl+c to prevent exiting the script (unless DEBUG=1)
 
 if [ "$1" = '--help' ]; then									# displays ACTION and OPTION help for this script
 	TEMP="${0##*/}"										# isolate just the script name

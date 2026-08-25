@@ -7,8 +7,8 @@
 #		a root instance of 'paged', reducing this by 75% ('paged' file
 #		size vs inotifywait binary)!
 #
-# Created	2025/10/14 by Dave Henderson (support@cliquesoft.org)
-# Updated	2026/21/08 by Dave Henderson (support@cliquesoft.org)
+# Created	2025-10-14 by Dave Henderson (support@cliquesoft.org)
+# Updated	2026-22-08 by Dave Henderson (support@cliquesoft.org)
 #
 # Unless a valid Cliquesoft Private License (CPLv1) has been purchased for your
 # device, this software is licensed under the Cliquesoft Public License (CPLv2)
@@ -17,6 +17,37 @@
 # This program is distributed in the hope that it will be useful, but WITHOUT
 # ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
 # FOR A PARTICULAR PURPOSE. See the appropriate Cliquesoft License for details.
+#
+# NOTES:
+#	SIDs.db		username|creation epoch|sid
+#	attempts.db	username|last attempt epoch|count
+#
+#	- The errors are broken down into categories for searching purposes:
+#			ERROR		problem with bonnie itself
+#			ERROR [auth]	there was an issue with account authentication
+#			ERROR [request]	there was an issue processing the request
+#
+# Requirements:		Works With:
+#	[		busybox/coreutils
+#	bc		?
+#	cat		busybox/coreutils
+#	chmod		busybox/coreutils
+#	chown		busybox/coreutils
+#	cut		busybox/coreutils
+#	date		busybox/coreutils
+#	echo		busybox/coreutils
+#	grep		busybox/grep
+#	inotifywait	inotify-tools
+#	mkdir		busybox/coreutils
+#	rm		busybox/coreutils
+#	sed		busybox/sed
+#	stat		busybox/coreutils
+#	tail		busybox/coreutils
+#	tee		busybox/coreutils
+#	touch		busybox/?
+#	tr		busybox/coreutils
+#	wc		busybox/?
+#	which		busybox/?
 
 
 
@@ -24,11 +55,198 @@
 # DEFINE VARIABLES
 
 ACC_ACT='staff'					# account used for ownership access
+DIR_CFG='/etc/cli.de'
 DIR_COM='/tmp/bonnie'
 DIR_REQ='request'
 DIR_RES='response'
-DIR_LOG='/var/log/bonnie.log'
-DATABASE="${DIR_COM}/SIDs.db"
+DIR_LIB='/lib'
+LOG_ERR='/var/log/bonnie.log'
+SID_EXP=					# the number of seconds that an assigned SID expires (blank = disable)
+DB_AUTH="${DIR_COM}/SIDs.db"
+DB_ATEM="${DIR_COM}/attempts.db"
+
+
+
+
+# DEFINE FUNCTIONS
+
+# Usage syntax: Create_Response STATUS ALT
+# Overview:	Creates the proper response file and deletes the request
+# Parameters:
+#		STATUS		[boolean] 0=success, >0=failure
+#		ALT		[string] alternative value to put in the response file other than 0 or 1
+# Notes:
+#		- The F variable get populated below before this function is called and stores the passed request filename
+Create_Response() {
+	rm "${DIR_COM}/${DIR_REQ}/${F}" 2>>"$LOG_ERR"				# NOTE: do NOT exit if there is a problem here so hopefully the response can be created
+	if [ ! "$2" ]; then							# if we just need to respond with 0 or 1, then...
+		echo "$1" >"${DIR_COM}/${DIR_RES}/${F}" || return 1
+	else									# otherwise, store the passed value
+		echo "$2" >"${DIR_COM}/${DIR_RES}/${F}" || return 1
+	fi
+
+	return 0
+}
+
+
+# Usage syntax: Check_Attempts [REJECT]
+# Overview:	Checks that there isn't a timeout currently with the account
+# Parameters:
+#		REJECT		[boolean] whether or not to immediately reject unknown accounts, or disguise attempts to prevent finding accounts
+# Notes:
+#		- The ACCOUNT_DIR_CONF and ACCOUNT_DATABASE variables come from the app.api 'de.account' lib
+#		- The U variable get populated below before this function is called and stores the username
+#		- Up to 5 attempts can be tried immediately
+#		- Each attempt between 6-10 results in prolonged timeout for each successive attempt (5 additional seconds each)
+#		- Each attempt between 11-15 is timed out in minutes
+#		- Attempts over 15 result in the account becoming locked for 24 hours
+# Return values:
+#		0 = can proceed: no issues
+#		1 = can proceed: reject is true
+#		2 = can't proceed: timeout still in effect
+Check_Attempts() {
+	local ACCOUNT
+	local COUNT
+	local EPOCH
+	local LIST
+	local NOW
+	local REJECT=''
+	local TIMEOUT
+
+	[ "$1" ] && ( [ "$1" = 'TRUE' ] || [ "$1" = 'true' ] || [ $1 -eq 1 ] ) && REJECT='TRUE'
+
+	if [ "$ACCOUNT_DATABASE" = 'shadow' ]; then
+ 		ACCOUNT="$(cat "${ACCOUNT_DIR_CONF}/${ACCOUNT_DATABASE}" 2>/dev/null | grep ^"${U}:" | sed 's/:.*//')"	# store just the username
+		[ ! "$STORED" ] && ACCOUNT='unknown'				# if a non-existing user account was provided, then use the 'unknown' account for tracking
+	fi
+
+	[ "$REJECT" ] && [ "$ACCOUNT" = 'unknown' ] && return 1			# if REJECT and the account is 'unknown', then exit
+
+	LIST=$(cat "${DB_ATEM}" | grep ^"${ACCOUNT}|")				# isolate only the users' prior attempts (should only have 0 or 1 entry)
+	[ ! "$LIST" ] && return 0						# if nothing is returned, then the request is good to proceed
+
+	# if we've made it here, then the account is in the attempts database, so...
+	if [ "$ACCOUNT_DATABASE" = 'shadow' ]; then
+		EPOCH="$(cat "${DB_ATEM}" 2>/dev/null | grep ^"${ACCOUNT}|" | cut -d '|' -f 2)"
+		COUNT="$(cat "${DB_ATEM}" 2>/dev/null | grep ^"${ACCOUNT}|" | cut -d '|' -f 3)"
+	fi
+	NOW=$(date +'%s')							# store the present time (seconds since Jan 1 1970)
+
+	case "$COUNT" in
+	   1|2|3|4|5) TIMEOUT=0							# no timeout
+			;;
+	   6|7|8|9|10) TIMEOUT=$(echo "$COUNT * 5" | bc)			# attempt count * 5 seconds
+			;;
+	   11|12|13|14|15) TIMEOUT=$(echo "$COUNT * 60" | bc)			# attempt count * 1 minute
+			;;
+	   *) TIMEOUT=86400							# 24 hours
+	esac
+
+	[ $(echo "$EPOCH + $TIMEOUT") -lt $NOW ] && return 0 || return 2	# if the timeout period has expired, then we can allow another attempt, otherwise the request can't proceed
+}
+
+
+# Usage syntax: Update_Attempts
+# Overview:	Updates the epoch and attempt count in the database
+# Notes:
+#		- The ACCOUNT_DIR_CONF and ACCOUNT_DATABASE variables come from the app.api 'de.account' lib
+#		- The U variable get populated below before this function is called and stores the username
+Update_Attempts() {
+	local ACCOUNT
+	local COUNT
+	local EPOCH
+	local INC
+	local NOW
+
+	if [ "$ACCOUNT_DATABASE" = 'shadow' ]; then
+ 		ACCOUNT="$(cat "${ACCOUNT_DIR_CONF}/${ACCOUNT_DATABASE}" 2>/dev/null | grep ^"${U}:" | sed 's/:.*//')"	# store just the username
+		[ ! "$STORED" ] && ACCOUNT='unknown'				# if a non-existing user account was provided, then use the 'unknown' account for tracking
+
+		EPOCH="$(cat "${DB_ATEM}" 2>/dev/null | grep ^"${ACCOUNT}|" | cut -d '|' -f 2)"
+		COUNT="$(cat "${DB_ATEM}" 2>/dev/null | grep ^"${ACCOUNT}|" | cut -d '|' -f 3)"
+	fi
+
+	INC=$(echo "$COUNT + 1" | bc)						# increase the attempt count by 1
+	NOW=$(date +'%s')							# store the present time (seconds since Jan 1 1970)
+
+	# update the line in the database with the newer values
+	if ( cat "$DB_ATEM" | grep -q ^"${ACCOUNT}|" ); then			# if the account already has an entry in the database, then update it!
+		sed -i "s/^${ACCOUNT}|${EPOCH}|${COUNT}/${ACCOUNT}|${NOW}|${INC}/" "$DB_ATEM" && return 0 || return 1
+	else									# otherwise, add it
+		echo "${ACCOUNT}|${NOW}|${INC}" >>"$DB_ATEM" && return 0 || return 1
+	fi
+}
+
+
+# Usage syntax: Check_Directories
+# Overview:	Checks that the directories exist and that the ownership and permissions are correct
+Check_Directories() {
+	if [ ! -d "${DIR_COM}" ]; then
+		mkdir -p "${DIR_COM}" >/dev/null 2>&1 || { echo "ERROR: The communication directory (DIR_COM) does not exist and could not be created." | tee -a "$LOG_ERR"; return 1; }
+		chown root:root "${DIR_COM}" >/dev/null 2>&1 || { echo "ERROR: The communication directory (DIR_COM) ownership could not be adjusted." | tee -a "$LOG_ERR"; return 1; }
+		chmod 0660 "${DIR_COM}" >/dev/null 2>&1 || { echo "ERROR: The communication directory (DIR_COM) permissions could not be adjusted." | tee -a "$LOG_ERR"; return 1; }
+	fi
+	[ $(stat -L -c %u "${DIR_COM}") -gt 0 ] && { echo "ERROR: The communication directory (DIR_COM) ownership is not 'root:root'." | tee -a "$LOG_ERR"; return 1; }
+	[ $(stat -L -c %g "${DIR_COM}") -gt 0 ] && { echo "ERROR: The communication directory (DIR_COM) ownership is not 'root:root'." | tee -a "$LOG_ERR"; return 1; }
+	[ $(stat -L -c %a "${DIR_COM}") -ne 660 ] && { echo "ERROR: The communication directory (DIR_COM) permissions are not '0660'." | tee -a "$LOG_ERR"; return 1; }
+	touch "${DIR_COM}/writable" >/dev/null 2>&1 || { echo "ERROR: The communication directory (DIR_COM) is not writable." | tee -a "$LOG_ERR"; return 1; }
+	rm "${DIR_COM}/writable" >/dev/null 2>&1
+
+	if [ ! -d "${DIR_COM}/${DIR_REQ}" ]; then
+		mkdir -p "${DIR_COM}/${DIR_REQ}" >/dev/null 2>&1 || { echo "ERROR: The request directory (DIR_REQ) does not exist and could not be created." | tee -a "$LOG_ERR"; return 1; }
+		chown root:${ACC_ACT} "${DIR_COM}/${DIR_REQ}" >/dev/null 2>&1 || { echo "ERROR: The request directory (DIR_REQ) ownership could not be adjusted." | tee -a "$LOG_ERR"; return 1; }
+		chmod 0630 "${DIR_COM}/${DIR_REQ}" >/dev/null 2>&1 || { echo "ERROR: The request directory (DIR_REQ) permissions could not be adjusted." | tee -a "$LOG_ERR"; return 1; }
+		# NOTE: The permissions allow to read, create, delete *SPECIFIED* files in the directory, but can't list the contents of the directory itself.
+		#	Without being able to read the directory contents, individual files can't be accessed without knowing its specific name, nor can
+		#	'rm *' work - to prevent malicious activity
+	fi
+	[ $(stat -L -c %u "${DIR_COM}/${DIR_REQ}") -gt 0 ] && { echo "ERROR: The request directory (DIR_REQ) ownership is not 'root:root'." | tee -a "$LOG_ERR"; return 1; }
+	[ $(stat -L -c %g "${DIR_COM}/${DIR_REQ}") -gt 0 ] && { echo "ERROR: The request directory (DIR_REQ) ownership is not 'root:root'." | tee -a "$LOG_ERR"; return 1; }
+	[ $(stat -L -c %a "${DIR_COM}/${DIR_REQ}") -ne 630 ] && { echo "ERROR: The request directory (DIR_REQ) permissions are not '0630'." | tee -a "$LOG_ERR"; return 1; }
+	touch "${DIR_COM}/${DIR_REQ}/writable" >/dev/null 2>&1 || { echo "ERROR: The request directory (DIR_REQ) is not writable." | tee -a "$LOG_ERR"; return 1; }
+	rm "${DIR_COM}/${DIR_REQ}/writable" >/dev/null 2>&1
+
+	if [ ! -d "${DIR_COM}/${DIR_RES}" ]; then
+		mkdir -p "${DIR_COM}/${DIR_RES}" >/dev/null 2>&1 || { echo "ERROR: The results directory (DIR_RES) does not exist and could not be created." | tee -a "$LOG_ERR"; return 1; }
+		chown root:${ACC_ACT} "${DIR_COM}/${DIR_RES}" >/dev/null 2>&1 || { echo "ERROR: The results directory (DIR_RES) ownership could not be adjusted." | tee -a "$LOG_ERR"; return 1; }
+		chmod 0630 "${DIR_COM}/${DIR_RES}" >/dev/null 2>&1 || { echo "ERROR: The results directory (DIR_RES) permissions could not be adjusted." | tee -a "$LOG_ERR"; return 1; }
+		# NOTE: The permissions allow to read, create, delete *SPECIFIED* files in the directory, but can't list the contents of the directory itself.
+		#	Without being able to read the directory contents, individual files can't be accessed without knowing its specific name, nor can
+		#	'rm *' work - to prevent malicious activity
+	fi
+	[ $(stat -L -c %u "${DIR_COM}/${DIR_RES}") -gt 0 ] && { echo "ERROR: The results directory (DIR_RES) ownership is not 'root:root'." | tee -a "$LOG_ERR"; return 1; }
+	[ $(stat -L -c %g "${DIR_COM}/${DIR_RES}") -gt 0 ] && { echo "ERROR: The results directory (DIR_RES) ownership is not 'root:root'." | tee -a "$LOG_ERR"; return 1; }
+	[ $(stat -L -c %a "${DIR_COM}/${DIR_RES}") -ne 630 ] && { echo "ERROR: The results directory (DIR_RES) permissions are not '0630'." | tee -a "$LOG_ERR"; return 1; }
+	touch "${DIR_COM}/${DIR_RES}/writable" >/dev/null 2>&1 || { echo "ERROR: The results directory (DIR_RES) is not writable." | tee -a "$LOG_ERR"; return 1; }
+	rm "${DIR_COM}/${DIR_RES}/writable" >/dev/null 2>&1
+
+	return 0
+}
+
+
+# Usage syntax: Check_Databases
+# Overview:	Checks that the databases exist and that the ownership and permissions are correct
+Check_Databases() {
+	if [ ! -e "${DB_AUTH}" ]; then
+		touch "${DB_AUTH}" >/dev/null 2>&1 || { echo "ERROR: The SIDs database does not exist and could not be created." | tee -a "$LOG_ERR"; return 1; }
+		chown root:root "${DB_AUTH}" >/dev/null 2>&1 || { echo "ERROR: The SIDs database ownership could not be adjusted." | tee -a "$LOG_ERR"; return 1; }
+		chmod 0660 "${DB_AUTH}" >/dev/null 2>&1 || { echo "ERROR: The SIDs database permissions could not be adjusted." | tee -a "$LOG_ERR"; return 1; }
+	fi
+	[ $(stat -L -c %u "${DB_AUTH}") -gt 0 ] && { echo "ERROR: The SIDs database ownership is not 'root:root'." | tee -a "$LOG_ERR"; return 1; }
+	[ $(stat -L -c %g "${DB_AUTH}") -gt 0 ] && { echo "ERROR: The SIDs database ownership is not 'root:root'." | tee -a "$LOG_ERR"; return 1; }
+	[ $(stat -L -c %a "${DB_AUTH}") -ne 660 ] && { echo "ERROR: The SIDs database permissions are not '0660'." | tee -a "$LOG_ERR"; return 1; }
+
+	if [ ! -e "${DB_ATEM}" ]; then
+		touch "${DB_ATEM}" >/dev/null 2>&1 || { echo "ERROR: The attempts database does not exist and could not be created." | tee -a "$LOG_ERR"; return 1; }
+		chown root:root "${DB_ATEM}" >/dev/null 2>&1 || { echo "ERROR: The attempts database ownership could not be adjusted." | tee -a "$LOG_ERR"; return 1; }
+		chmod 0660 "${DB_ATEM}" >/dev/null 2>&1 || { echo "ERROR: The attempts database permissions could not be adjusted." | tee -a "$LOG_ERR"; return 1; }
+	fi
+	[ $(stat -L -c %u "${DB_ATEM}") -gt 0 ] && { echo "ERROR: The attempts database ownership is not 'root:root'." | tee -a "$LOG_ERR"; return 1; }
+	[ $(stat -L -c %g "${DB_ATEM}") -gt 0 ] && { echo "ERROR: The attempts database ownership is not 'root:root'." | tee -a "$LOG_ERR"; return 1; }
+	[ $(stat -L -c %a "${DB_ATEM}") -ne 660 ] && { echo "ERROR: The attempts database permissions are not '0660'." | tee -a "$LOG_ERR"; return 1; }
+
+	return 0
+}
 
 
 
@@ -50,26 +268,37 @@ if [ ! "$1" ] || [ "$1" = '--help' ]; then
 	echo "  the request result using the same filename in \"${DIR_COM}/${DIR_RES}\"."
 	echo
 	echo '  ACTIONS:'
+# DEV NOTE: doen't need anything special to lock a device
+#	echo "	lock       disables window manager"
+#	echo "	             input : username|SID|lock"
 	echo "	login      issues an account SID"
 	echo "	             input : username|password|login"
-	echo "	             output: SID (success), 0 (failure), >0 (timeout failure)"
+	echo "	             output: SID (success), 1 (failure), >1 (timeout failure)"
+	echo "	logout     removes the account SID"
+	echo "	             input : username|password|logout"
+	echo "	             output: 0 (success), 1 (failure)"
+	echo "	mount      mounts local or network media"
+	echo "	             input : username|SID|mount|source|target|options"
+	echo "	             output: 0 (success), 1 (failure)"
 	echo "	restart    restarts the device"
 	echo "	             input : username|SID|shutdown"
+	echo "	             output: 0 (success), 1 (failure)"
 	echo "	shutdown   shuts down the device"
 	echo "	             input : username|SID|shutdown"
+	echo "	             output: 0 (success), 1 (failure)"
 	echo "	start      starts an application as the user"
 	echo "	             input : username|SID|start|application"
+	echo "	             output: 0 (success), 1 (failure)"
+# DEV NOTE: just call 'validate'
+#	echo "	unlock     enables window manager"
+#	echo "	             input : username|SID|unlock"
 	echo "	validate   validates account credentials"
 	echo "	             input : username|{password|SID}|validate"
-	echo "	             output: 1 (success), 0 (failure)"
-	echo "	lock       disables window manager"
-	echo "	             input : username|SID|lock"
-	echo "	unlock     enables window manager"
-	echo "	             input : username|SID|unlock"
-# LEFT OFF - add in 'mount'?
+	echo "	             output: 0 (success), 1 (failure)"
 	echo
 	echo "	--help     this screen"
 	echo "	--start    starts the inotifywait daemon"
+	echo "	--version  shows the version of this script"
 	echo
 	echo
 	echo '  NOTES:'
@@ -82,86 +311,48 @@ if [ ! "$1" ] || [ "$1" = '--help' ]; then
 	exit 0
 
 elif [ "$1" = '--start' ]; then
+	echo '' >>"$LOG_ERR"
+	date +'%Y-%m-%d  %H:%M:%S' >>"$LOG_ERR"
+
 	# binary check
 	if ( which inotifywait >/dev/null ); then
-		echo
-		echo "ERROR: the 'inotifywait' binary is not installed."
+		echo "ERROR: the 'inotifywait' binary is not installed." | tee -a "$LOG_ERR"
 		echo
 		exit 1
 	fi
 
 	# path check
 	if ( echo "$0" | grep -E '^./|^~/' ) && ( which bonnie >/dev/null ); then
-		echo
-		echo "ERROR: the 'bonnie' script needs an absolute path when being called."
+		echo "ERROR: the 'bonnie' script needs an absolute path when being called." | tee -a "$LOG_ERR"
 		echo
 		exit 1
 	fi
 
-	# directory check
-	if [ ! -d "${DIR_COM}" ]; then
-		mkdir -p "${DIR_COM}" >/dev/null 2>&1 || { echo "ERROR: The communication directory (DIR_COM) does not exist and could not be created."; exit 1; }
-		chown root:root "${DIR_COM}" >/dev/null 2>&1 || { echo "ERROR: The communication directory (DIR_COM) ownership could not be adjusted."; exit 1; }
-		chmod 0660 "${DIR_COM}" >/dev/null 2>&1 || { echo "ERROR: The communication directory (DIR_COM) permissions could not be adjusted."; exit 1; }
-	fi
-	[ $(stat -c %u "${DIR_COM}") -gt 0 ] && { echo "ERROR: The communication directory (DIR_COM) ownership is not 'root:root'."; exit 1; }
-	[ $(stat -c %g "${DIR_COM}") -gt 0 ] && { echo "ERROR: The communication directory (DIR_COM) ownership is not 'root:root'."; exit 1; }
-	[ $(stat -c %a "${DIR_COM}") -ne 660 ] && { echo "ERROR: The communication directory (DIR_COM) permissions are not '0660'."; exit 1; }
-	touch "${DIR_COM}/writable" >/dev/null 2>&1 || { echo "ERROR: The communication directory (DIR_COM) is not writable."; exit 1; }
-	rm "${DIR_COM}/writable" >/dev/null 2>&1
+	# directories check
+	Check_Directories || exit 1
 
-	if [ ! -d "${DIR_COM}/${DIR_REQ}" ]; then
-		mkdir -p "${DIR_COM}/${DIR_REQ}" >/dev/null 2>&1 || { echo "ERROR: The request directory (DIR_REQ) does not exist and could not be created."; exit 1; }
-		chown root:${ACC_ACT} "${DIR_COM}/${DIR_REQ}" >/dev/null 2>&1 || { echo "ERROR: The request directory (DIR_REQ) ownership could not be adjusted."; exit 1; }
-		chmod 0630 "${DIR_COM}/${DIR_REQ}" >/dev/null 2>&1 || { echo "ERROR: The request directory (DIR_REQ) permissions could not be adjusted."; exit 1; }
-		# NOTE: The permissions allow to read, create, delete *SPECIFIED* files in the directory, but can't list the contents of the directory itself.
-		#	Without being able to read the directory contents, individual files can't be accessed without knowing its specific name, nor can
-		#	'rm *' work - to prevent malicious activity
-	fi
-	[ $(stat -c %u "${DIR_COM}/${DIR_REQ}") -gt 0 ] && { echo "ERROR: The request directory (DIR_REQ) ownership is not 'root:root'."; exit 1; }
-	[ $(stat -c %g "${DIR_COM}/${DIR_REQ}") -gt 0 ] && { echo "ERROR: The request directory (DIR_REQ) ownership is not 'root:root'."; exit 1; }
-	[ $(stat -c %a "${DIR_COM}/${DIR_REQ}") -ne 630 ] && { echo "ERROR: The request directory (DIR_REQ) permissions are not '0630'."; exit 1; }
-	touch "${DIR_COM}/${DIR_REQ}/writable" >/dev/null 2>&1 || { echo "ERROR: The request directory (DIR_REQ) is not writable."; exit 1; }
-	rm "${DIR_COM}/${DIR_REQ}/writable" >/dev/null 2>&1
-
-	if [ ! -d "${DIR_COM}/${DIR_RES}" ]; then
-		mkdir -p "${DIR_COM}/${DIR_RES}" >/dev/null 2>&1 || { echo "ERROR: The results directory (DIR_RES) does not exist and could not be created."; exit 1; }
-		chown root:${ACC_ACT} "${DIR_COM}/${DIR_RES}" >/dev/null 2>&1 || { echo "ERROR: The results directory (DIR_RES) ownership could not be adjusted."; exit 1; }
-		chmod 0630 "${DIR_COM}/${DIR_RES}" >/dev/null 2>&1 || { echo "ERROR: The results directory (DIR_RES) permissions could not be adjusted."; exit 1; }
-		# NOTE: The permissions allow to read, create, delete *SPECIFIED* files in the directory, but can't list the contents of the directory itself.
-		#	Without being able to read the directory contents, individual files can't be accessed without knowing its specific name, nor can
-		#	'rm *' work - to prevent malicious activity
-	fi
-	[ $(stat -c %u "${DIR_COM}/${DIR_RES}") -gt 0 ] && { echo "ERROR: The results directory (DIR_RES) ownership is not 'root:root'."; exit 1; }
-	[ $(stat -c %g "${DIR_COM}/${DIR_RES}") -gt 0 ] && { echo "ERROR: The results directory (DIR_RES) ownership is not 'root:root'."; exit 1; }
-	[ $(stat -c %a "${DIR_COM}/${DIR_RES}") -ne 630 ] && { echo "ERROR: The results directory (DIR_RES) permissions are not '0630'."; exit 1; }
-	touch "${DIR_COM}/${DIR_RES}/writable" >/dev/null 2>&1 || { echo "ERROR: The results directory (DIR_RES) is not writable."; exit 1; }
-	rm "${DIR_COM}/${DIR_RES}/writable" >/dev/null 2>&1
-
-	# database check
-	if [ ! -d "${DIR_COM}/SIDs.db" ]; then
-		mkdir -p "${DIR_COM}/${DIR_RES}" >/dev/null 2>&1 || { echo "ERROR: The results directory (DIR_RES) does not exist and could not be created."; exit 1; }
-		chown root:${ACC_ACT} "${DIR_COM}/${DIR_RES}" >/dev/null 2>&1 || { echo "ERROR: The results directory (DIR_RES) ownership could not be adjusted."; exit 1; }
-		chmod 0630 "${DIR_COM}/${DIR_RES}" >/dev/null 2>&1 || { echo "ERROR: The results directory (DIR_RES) permissions could not be adjusted."; exit 1; }
-		# NOTE: The permissions allow to read, create, delete *SPECIFIED* files in the directory, but can't list the contents of the directory itself.
-		#	Without being able to read the directory contents, individual files can't be accessed without knowing its specific name, nor can
-		#	'rm *' work - to prevent malicious activity
-	fi
+	# databases check
+	Check_Databases || exit 1
 
 	# priledge check
 	EUID=$(id -u)								# if EUID is not already set, then obtain its value
 	if [ $EUID -gt 0 ]; then
-		echo "ERROR: This script requires elevated priledges, try with sudo or root."
+		echo "ERROR: This script requires elevated priledges, try with sudo or root." | tee -a "$LOG_ERR"
+		echo
 		exit 1
 	fi
 
 	# execute inotifywait
-	date +'%Y-%m-%d  %H:%M:%S' >>"$DIR_LOG"
-	exec inotifywait -m -e create --format "%f" "${DIR_COM}/${DIR_REQ}" >>"$DIR_LOG" 2>&1 | while read FILE; do "$0" "$FILE"; done
+	exec inotifywait -m -e create --format "%f" "${DIR_COM}/${DIR_REQ}" >>"$LOG_ERR" 2>&1 | while read FILE; do "$0" "$FILE"; done
 
-else
-	echo
-	echo "ERROR: the script was called without a valid parameter."
+elif [ "$1" = '--version' ] || [ "$1" = '-v' ]; then
+	head -25 "$0" | grep "Updated	" | sed 's/.*\t//;s/ by .*//;s/-/./g'
+	exit 0
+
+elif [ ! -e "$1" ]; then							# if the parameter isn't a file, then it's invalid
+	echo '' >>"$LOG_ERR"
+	date +'%Y-%m-%d  %H:%M:%S' >>"$LOG_ERR"
+	echo "ERROR: the script was called without a valid parameter." | tee -a "$LOG_ERR"
 	echo
 	exit 1
 fi
@@ -169,52 +360,115 @@ fi
 
 
 
+# PRE-PROCESS CHECKS
+
+Check_Directories || { Create_Response 1; exit 1; }
+Check_Databases || { Create_Response 1; exit 1; }
+
+
+
+
 # PARSE THE REQUEST
 
-U=$(cut -d '|' -f 1 "${DIR_COM}/${DIR_REQ}/${1}")				# username
-C=$(cut -d '|' -f 2 "${DIR_COM}/${DIR_REQ}/${1}")				# credential (password|sid)
-A=$(cut -d '|' -f 3 "${DIR_COM}/${DIR_REQ}/${1}")				# action
+F="$1"										# passed file
+U=$(cut -d '|' -f 1 "${DIR_COM}/${DIR_REQ}/${F}")				# username
+C=$(cut -d '|' -f 2 "${DIR_COM}/${DIR_REQ}/${F}")				# credential (password|sid)
+A=$(cut -d '|' -f 3 "${DIR_COM}/${DIR_REQ}/${F}")				# action
 
 
 
 
 # PROCESS THE REQUEST
 
-# we first have to validate the credentials for ALL actions
-if [ "$(echo "$C" | wc -m)" -eq 16 ] && ( echo "$C" | grep -qE ^'[0-9]{8}-[a-zA-Z0-9]{6}'$ ); then		# if the user has passed a SID, then...
-	LIST=$(cat "${DATABASE}" | grep ^"${U}|")				#   isolate the users SIDs (more than one indicating multiple simultaneous logins)
-	for SID in $LIST; do
-		( echo "$SID" | grep -q "|${C}"$ ) && echo 'we found it!'
+# check that the attempt is allowed
+Check_Attempts
+[ $? -eq 2 ] && {
+	echo "ERROR [auth] [$(date +'%Y-%m-%d  %H:%M:%S')]: The user account '$U' is still in a timeout." | tee -a "$LOG_ERR"
+	Create_Response 1
+	exit 1
+}
+
+# validate the credentials for ALL actions
+if [ "$(echo "$C" | wc -m)" -eq 16 ] && ( echo "$C" | grep -qE ^'[0-9]{8}-[a-zA-Z0-9]{6}'$ ); then		# if the request is using a SID, then...
+	LIST=$(cat "${DB_AUTH}" | grep ^"${U}|")				#   isolate only the users' SIDs (more than one indicates multiple simultaneous logins)
+	SID=
+	for SID in $LIST; do							#   cycle each found SID
+		( echo "$SID" | grep -q "|${C}"$ ) && {				#      if we found a matching SID, then store the finding and exit the 'for' loop
+			SID='TRUE'
+			break
+		}
 	done
+	if [ "$SID" != 'TRUE' ]; then
+		echo "ERROR [auth] [$(date +'%Y-%m-%d  %H:%M:%S')]: User '$U' failed SID authentication due to mismatch." | tee -a "$LOG_ERR"
+		Update_Attempts
+		Create_Response 1
+		exit 1
+	fi
+# LEFT OFF - add a timeout check for the submitted SID if the SID_EXP variable has a value
 
 else										# otherwise a password has been passed, so...
+	# source the libs
+	[ -e "${DIR_LIB}/de.account" ] && . "${DIR_LIB}/de.account"										# ALL - system
+	[ -e "/usr/local${DIR_LIB}/de.account" ] && . "/usr/local${DIR_LIB}/de.account"								# LSB - public
+	[ -e "${HOME}/.${DIR_LIB##*/}/de.account" ] && . "${HOME}/.${DIR_LIB##*/}/de.account"							# LSB - user
+	[ -e "/Users/Public/.$(echo "${DIR_LIB}" | tail -c +2)/de.account" ] && . "/Users/Public/.$(echo "${DIR_LIB}" | tail -c +2)/de.account"	# XSB - public
+	[ -e "${HOME}/.$(echo "${DIR_LIB}" | tail -c +2)/de.account" ] && . "${HOME}/.$(echo "${DIR_LIB}" | tail -c +2)/de.account"		# XSB - user
+
+	Account_Authenticate
+	[ $RETURN -gt 0 ] && {
+		Update_Attempts
+		Create_Response 1
+	}
+	if [ $RETURN -eq 1 ]; then
+		echo "ERROR [auth] [$(date +'%Y-%m-%d  %H:%M:%S')]: User '$U' failed password authentication due to mismatch." | tee -a "$LOG_ERR"
+		exit 1
+	elif [ $RETURN -eq 2 ]; then
+		echo "ERROR [auth] [$(date +'%Y-%m-%d  %H:%M:%S')]: User '$U' failed password authentication due to invalid account." | tee -a "$LOG_ERR"
+		exit 1
+	elif [ $RETURN -eq 3 ]; then
+		echo "ERROR [auth] [$(date +'%Y-%m-%d  %H:%M:%S')]: User '$U' failed password authentication due to missing database." | tee -a "$LOG_ERR"
+		exit 1
+	fi
 fi
 
 
 case "$A" in
 	'validate')
+		# since this was already handled above, there is nothing to process here
 		;;
 
-	'lock')
-		;;
-	'unlock')
-		;;
-	'login') echo 'login' >>/tmp/maestro.dbug
+	'login')
 		SID=$(date +'%d%H%M%S' | tr '\n' '-'; mktemp -u XXXXXX)		# create a mostly random 15 character string
-		# LINE = username|epoch of sid creation - seconds since 1970 (date +'%s')|sid
+		echo "${U}|$(date +'%s')|${SID}" >>"$DB_AUTH" || {
+			Create_Response 1
+			exit 1
+		}
+		Create_Response 0 "$SID"
+		exit 0
+		;;
+	'logout')
+		sed -i -E "/^${U}\|[0-9]{10}\|${C}" "$DB_AUTH" 2>>"$LOG_ERR" || {
+			Create_Response 1
+			exit 1
+		}
+		;;
+	'mount')
 		;;
 	'restart')
-		
-#		reboot
+#		( sleep 5 && reboot ) &						# we sleep for a few seconds to give the response time to process (plus gives it a few seconds to cancel if desired)
 		;;
 	'shutdown')
-#		poweroff
+#		( sleep 5 && poweroff ) &					# ditto
 		;;
 	'start')
+		E=$(cut -d '|' -f 4 "${DIR_COM}/${DIR_REQ}/${F}")		# store the executable
+
+#		( setsid "$E" >>"/var/log/${E##*/}.log" 2>&1 & )
+		setsid "$E" >>"/var/log/${E##*/}.log" 2>&1 &
 		;;
-	*)	date +'%Y-%m-%d  %H:%M:%S' >>"$DIR_LOG"
-		echo "ERROR: the requested action (${A}) is not valid." >>"$DIR_LOG"
-		echo '' >>"$DIR_LOG"
+	*)	Update_Attempts
+		Create_Response 1
+		echo "ERROR [request]: the requested action (${A}) is not valid." >>"$LOG_ERR"
 		exit 1
 		;;
 esac
@@ -222,24 +476,13 @@ esac
 
 
 
-# CLEAN UP
+# PROCESS RESPONSE
 
-rm -f "${DIR_COM}/${DIR_REQ}/${1}"						# delete the request file now that it's been processed
-
-
+Create_Response 0
 
 
 
-#		- to start an instance of a users profile, submit credentials with file as "action" name (e.g. /tmp/maestro/login) in format:
-#			username|password (mkpasswd will be used to validate)
-#		- an "action" can be any of the following:
-#			login		starts web.de and window manager -running as username-
-#			shutdown	self explaintory
-#			restart		self explaintory
-#			validate	returns true/false if passed credentials are valid (keeps track of submissions too to prevent bruce force attack)
-#			lock		disables window manager (maybe let this be a user function since his account can do it for itself)
-#			unlock		enables window manager (maybe let this be a user function since his account can do it for itself; -BUT- maybe leave it in for an over-ride by admin account?)
-#			mount		?
 
-
+# TO DO
+# - add black list support so that these actions can be removed for specified accounts
 

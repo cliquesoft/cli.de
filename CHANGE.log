@@ -31,5 +31,8 @@
 
 2026/08/21
 - Renamed maestro to bonnie
-- Finished building bonnie
+- Continued building bonnie
+
+2026/08/25
+- Updated de.account to store and process specific database info
 

@@ -2,7 +2,15 @@
 # de.state	The functions for device user accounts
 #
 # Created	2026/20/08 by Dave Henderson (support@cliquesoft.org)
-# Updated	2026/20/08 by Dave Henderson (support@cliquesoft.org)
+# Updated	2026/22/08 by Dave Henderson (support@cliquesoft.org)
+#
+# Unless a valid Cliquesoft Private License (CPLv1) has been purchased for your
+# device, this software is licensed under the Cliquesoft Public License (CPLv2)
+# as found on the Cliquesoft website at www.cliquesoft.org.
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT
+# ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+# FOR A PARTICULAR PURPOSE. See the appropriate Cliquesoft License for details.
 #
 # Requirements:
 #	[		busybox/coreutils
@@ -17,6 +25,10 @@
 
 
 # DEFAULT VARIABLE DEFINITIONS
+
+
+ACCOUNT_DIR_CONF='/etc'				# defines the database location
+ACCOUNT_DATABASE='shadow'			# defines the database storing the account information
 
 
 # -------------------- DO **NOT** EDIT BELOW THIS LINE --------------------
@@ -41,50 +53,51 @@
 
 
 # Usage syntax: Account_Authenticate USERNAME PASSWORD [DATABASE]
-# Overview:	Provides a user account authentication mechanism using the credentials in the /etc/shadow file
+# Overview:	Provides a user account authentication mechanism using the credentials in the ACCOUNT_DATABASE file
 # Parameters:
-#		sUsername	[string] the username as stored in the /etc/passwd file
-#		sPassword	[string] the corresponding password as stored in the sDatabase file
-#		sDatabase	[string] [optional] the database file to use (defaults to [/etc/]'shadow')
-# NOTES:
+#		USERNAME	[string] the username as stored in the /etc/passwd file
+#		PASSWORD	[string] the corresponding password as stored in the sDatabase file
+#		DATABASE	[string] [optional] which database to use; valid values: shadow
+# Notes:
 #		- this authentication method requires root priviledges to check the secured 'shadow' file
-# $RETURN values:
+# Return values:
 #		0 = success
 #		1 = failure: password mismatch
 #		2 = failure: user account not found
 #		3 = failure: password database not found
 function Account_Authenticate {
 	local ENCODED
-	local DATABASE
 	local METHOD
 	local SALT
 	local STORED
 
-	[ ! "$3" ] && DATABASE='shadow'
-	[ "$3" ] && [ ! -e "/etc/${DATABASE}" ] && {
+	[ "$3" ] && [ ! -e "${ACCOUNT_DIR_CONF}/${ACCOUNT_DATABASE}" ] && {
 		RETURN=3				# database not found
 		return 1
 	}
 
-	STORED="$(cat /etc/${DATABASE} 2>/dev/null | grep "$1" | cut -d ':' -f 2)"
-	if [ "$STORED" = '' ]; then			# if a non-existing user account was provided, respond accordingly
-		RETURN=2				# the user account can't be found in the database
-		return 1
+	if [ "$ACCOUNT_DATABASE" = 'shadow' ]; then
+		STORED="$(cat "${ACCOUNT_DIR_CONF}/${ACCOUNT_DATABASE}" 2>/dev/null | grep ^"${U}:" | cut -d ':' -f 2)"
+		if [ "$STORED" = '' ]; then		# if a non-existing user account was provided, respond accordingly
+			RETURN=2			# the user account can't be found in the database
+			return 1
+		fi
+
+		METHOD=$(echo "$STORED" | cut -d '$' -f 2)
+		SALT=$(echo "$STORED" | cut -d '$' -f 3)
+		STORED=$(echo "$STORED" | cut -d '$' -f 4)
+
+		case "${METHOD}" in			# converts the value of the encryption method used in /etc/shadow with the corresponding value 'mkpasswd' uses
+			"1")  METHOD='MD5' ;;
+			"2a") METHOD='Blowfish' ;;
+			"5")  METHOD='SHA-256' ;;
+			"6")  METHOD='SHA-512' ;;
+		esac
+
+		# produces an encrypted password to compare against the existing value in /etc/shadow - if the two match, the user entered the correct password for the user, failure otherwise
+		ENCODED=$(echo "$2" |mkpasswd --method=${METHOD} --salt=${SALT} --password-fd=0)
 	fi
-
-	METHOD=$(echo "$STORED" | cut -d '$' -f 2)
-	SALT=$(echo "$STORED" | cut -d '$' -f 3)
-	STORED=$(echo "$STORED" | cut -d '$' -f 4)
-
-	case "${METHOD}" in				# converts the value of the encryption method used in /etc/shadow with the corresponding value 'mkpasswd' uses
-		"1")  METHOD='MD5' ;;
-		"2a") METHOD='Blowfish' ;;
-		"5")  METHOD='SHA-256' ;;
-		"6")  METHOD='SHA-512' ;;
-	esac
-
-	# produces an encrypted password to compare against the existing value in /etc/shadow - if the two match, the user entered the correct password for the user, failure otherwise
-	ENCODED=$(echo "$2" |mkpasswd --method=${METHOD} --salt=${SALT} --password-fd=0)
+# LEFT OFF: add in other code to process other databases (e.g. LDAP)
 
 	if [ "$STORED" = "$ENCODED" ]; then
 		RETURN=0				# success!
